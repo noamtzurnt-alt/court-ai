@@ -22,7 +22,7 @@ export default {
 			},
 			googleServicesFile: './GoogleService-Info.plist',
 			icon: './assets/app logo.png',
-			buildNumber: '5',
+			// buildNumber removed - managed by EAS
 			// Ensure iOS splash uses same asset
 			splash: {
 				image: './assets/app logo.png',
