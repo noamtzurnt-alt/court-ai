@@ -69,7 +69,7 @@ export default {
 			SUPERWALL_API_KEY: process.env.SUPERWALL_API_KEY,
 			SUPERWALL_API_KEY_IOS: process.env.SUPERWALL_API_KEY_IOS,
 			SUPERWALL_API_KEY_ANDROID: process.env.SUPERWALL_API_KEY_ANDROID,
-			EXPO_PUBLIC_SIGN_API_BASE: process.env.EXPO_PUBLIC_SIGN_API_BASE || 'https://court-ai-api.vercel.app',
+			EXPO_PUBLIC_SIGN_API_BASE: process.env.EXPO_PUBLIC_SIGN_API_BASE || 'https://court-ai-api-git-main-courtaiapp-crypto.vercel.app',
 			eas: {
 				projectId: 'ce1f6e4f-1d8a-4e87-b608-7ebd5fa30c92',
 			},
