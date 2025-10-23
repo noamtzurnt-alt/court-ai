@@ -63,7 +63,7 @@ export default {
 			FIREBASE_APP_ID: process.env.FIREBASE_APP_ID,
 			GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
 			GOOGLE_IOS_CLIENT_ID: process.env.GOOGLE_IOS_CLIENT_ID,
-			GOOGLE_ANDROID_CLIENT_ID: process.env.GOOGLE_ANDROID_CLIENT_ID || '672206444785-jnqhk8jepp82ouhjcoe886vhu4pcj5am.apps.googleusercontent.com',
+			GOOGLE_ANDROID_CLIENT_ID: process.env.GOOGLE_ANDROID_CLIENT_ID,
 			RC_API_KEY_IOS: process.env.RC_API_KEY_IOS,
 			RC_API_KEY_ANDROID: process.env.RC_API_KEY_ANDROID,
 			SUPERWALL_API_KEY: process.env.SUPERWALL_API_KEY,
