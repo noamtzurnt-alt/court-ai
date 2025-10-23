@@ -5,7 +5,6 @@ import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/nativ
 import { useDarkModeStore } from '../store/useDarkModeStore';
 import LogoHeader from '../components/LogoHeader';
 import VideoPlayer from '../components/VideoPlayer';
-import { getSignedVideoUrl } from '../utils/getSignedVideoUrl';
 
 const { width } = Dimensions.get('window');
 
@@ -24,13 +23,10 @@ export default function ExerciseDetail() {
     
     if (exerciseData) {
       setExercise(exerciseData);
-      // חותמים URL לפי ה-path של התרגיל
-      const path = exerciseData.videoPath || exerciseData.videoUrl; // תאימות לאחור
-      if (path) {
-        // ה-path כבר מכיל את videos/ אז לא צריך להוסיף
-        getSignedVideoUrl(path)
-          .then(({ url }) => setSignedUrl(url))
-          .catch((e) => console.warn('sign failed', e));
+      // השתמש ב-URL ישיר (ללא signed URLs)
+      const videoUrl = exerciseData.videoPath || exerciseData.videoUrl;
+      if (videoUrl) {
+        setSignedUrl(videoUrl);
       }
     }
     
