@@ -27,7 +27,8 @@ export default function ExerciseDetail() {
       // חותמים URL לפי ה-path של התרגיל
       const path = exerciseData.videoPath || exerciseData.videoUrl; // תאימות לאחור
       if (path) {
-        getSignedVideoUrl(`videos/${path.replace(/^videos\//, '')}`)
+        // ה-path כבר מכיל את videos/ אז לא צריך להוסיף
+        getSignedVideoUrl(path)
           .then(({ url }) => setSignedUrl(url))
           .catch((e) => console.warn('sign failed', e));
       }

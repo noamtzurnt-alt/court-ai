@@ -26,7 +26,7 @@ export const EXERCISE_CATEGORIES = {
         description: 'Master the fundamentals of shooting form',
         duration: '5 min',
         difficulty: 'Beginner',
-        videoPath: 'shooting/form-shooting.mp4',
+        videoPath: 'videos/shooting/form-shooting.mp4',
         thumbnailPath: 'shooting/form-shooting.jpg',
         instructions: [
           'Stand with feet shoulder-width apart',
@@ -46,7 +46,7 @@ export const EXERCISE_CATEGORIES = {
         description: 'Master the free throw line technique',
         duration: '10 min',
         difficulty: 'Beginner',
-        videoPath: 'shooting/free-throw.mp4',
+        videoPath: 'videos/shooting/free-throw.mp4',
         thumbnailPath: 'shooting/free-throw.jpg',
         instructions: [
           'Develop a consistent routine',
@@ -66,7 +66,7 @@ export const EXERCISE_CATEGORIES = {
         description: 'Shoot from different spots on the court',
         duration: '15 min',
         difficulty: 'Intermediate',
-        videoPath: 'shooting/spot-shooting.mp4',
+        videoPath: 'videos/shooting/spot-shooting.mp4',
         thumbnailPath: 'shooting/spot-shooting.jpg',
         instructions: [
           'Start from 5 different spots',
@@ -93,7 +93,7 @@ export const EXERCISE_CATEGORIES = {
         description: 'Master basic dribbling fundamentals',
         duration: '5 min',
         difficulty: 'Beginner',
-        videoPath: 'ball-handling/stationary-dribbling.mp4',
+        videoPath: 'videos/ball-handling/stationary-dribbling.mp4',
         thumbnailPath: 'ball-handling/stationary-dribbling.jpg',
         instructions: [
           'Keep your head up while dribbling',
@@ -113,7 +113,7 @@ export const EXERCISE_CATEGORIES = {
         description: 'Learn the crossover move',
         duration: '8 min',
         difficulty: 'Beginner',
-        videoPath: 'ball-handling/crossover.mp4',
+        videoPath: 'videos/ball-handling/crossover.mp4',
         thumbnailPath: 'ball-handling/crossover.jpg',
         instructions: [
           'Start with basic crossover',
@@ -133,7 +133,7 @@ export const EXERCISE_CATEGORIES = {
         description: 'Advanced ball handling technique',
         duration: '10 min',
         difficulty: 'Intermediate',
-        videoPath: 'ball-handling/behind-back.mp4',
+        videoPath: 'videos/ball-handling/behind-back.mp4',
         thumbnailPath: 'ball-handling/behind-back.jpg',
         instructions: [
           'Start with the ball in your strong hand',
@@ -160,7 +160,7 @@ export const EXERCISE_CATEGORIES = {
         description: 'Learn the fundamental stepback move',
         duration: '10 min',
         difficulty: 'Intermediate',
-        videoPath: 'stepback/basic-stepback.mp4',
+        videoPath: 'videos/stepback/basic-stepback.mp4',
         thumbnailPath: 'stepback/basic-stepback.jpg',
         instructions: [
           'Start in triple threat position',
@@ -180,7 +180,7 @@ export const EXERCISE_CATEGORIES = {
         description: 'Stepback from three-point range',
         duration: '15 min',
         difficulty: 'Advanced',
-        videoPath: 'stepback/stepback-three.mp4',
+        videoPath: 'videos/stepback/stepback-three.mp4',
         thumbnailPath: 'stepback/stepback-three.jpg',
         instructions: [
           'Start from three-point range',
