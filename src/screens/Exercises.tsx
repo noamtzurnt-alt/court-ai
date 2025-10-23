@@ -4,6 +4,7 @@ import Svg, { Path, Circle, Rect, Line } from 'react-native-svg';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { useDarkModeStore } from '../store/useDarkModeStore';
 import LogoHeader from '../components/LogoHeader';
+import { EXERCISE_CATEGORIES } from '../utils/videoConfig';
 
 const { width } = Dimensions.get('window');
 
@@ -123,91 +124,23 @@ export default function Exercises() {
   );
 
   const ExerciseCategories = () => {
-    const categories = [
-      {
-        id: 'improve_shooting',
-        title: 'Shooting Mastery',
-        description: 'Perfect your shooting form and accuracy',
-        iconType: 'target',
-        color: '#FEF3C7',
-        exercises: [
-          { name: 'Form Shooting', duration: '5 min', difficulty: 'Beginner' },
-          { name: 'Free Throw Practice', duration: '10 min', difficulty: 'Beginner' },
-          { name: 'Spot Shooting', duration: '15 min', difficulty: 'Intermediate' },
-          { name: 'Game Speed Shooting', duration: '20 min', difficulty: 'Advanced' },
-          { name: 'Three-Point Shooting', duration: '15 min', difficulty: 'Intermediate' }
-        ]
-      },
-      {
-        id: 'better_layups',
-        title: 'Layup & Finishing',
-        description: 'Master layups and finishing around the rim',
-        iconType: 'basketball',
-        color: '#F3E8FF',
-        exercises: [
-          { name: 'Right Hand Layups', duration: '8 min', difficulty: 'Beginner' },
-          { name: 'Left Hand Layups', duration: '8 min', difficulty: 'Beginner' },
-          { name: 'Reverse Layups', duration: '10 min', difficulty: 'Intermediate' },
-          { name: 'Euro Step Layups', duration: '12 min', difficulty: 'Advanced' },
-          { name: 'Floater Shots', duration: '10 min', difficulty: 'Intermediate' }
-        ]
-      },
-      {
-        id: 'develop_stepback',
-        title: 'Stepback Jumper',
-        description: 'Create space and master the stepback move',
-        iconType: 'lightning',
-        color: '#FEF2F2',
-        exercises: [
-          { name: 'Basic Stepback', duration: '10 min', difficulty: 'Intermediate' },
-          { name: 'Stepback Three-Pointer', duration: '15 min', difficulty: 'Advanced' },
-          { name: 'Stepback Mid-Range', duration: '12 min', difficulty: 'Intermediate' },
-          { name: 'Stepback Combo', duration: '18 min', difficulty: 'Advanced' }
-        ]
-      },
-      {
-        id: 'improve_ball_handling',
-        title: 'Ball Control',
-        description: 'Improve your dribbling and ball handling skills',
-        iconType: 'refresh',
-        color: '#F0FDF4',
-        exercises: [
-          { name: 'Stationary Dribbling', duration: '5 min', difficulty: 'Beginner' },
-          { name: 'Crossover Dribbles', duration: '8 min', difficulty: 'Beginner' },
-          { name: 'Behind the Back', duration: '10 min', difficulty: 'Intermediate' },
-          { name: 'Between the Legs', duration: '10 min', difficulty: 'Intermediate' },
-          { name: 'Advanced Combos', duration: '15 min', difficulty: 'Advanced' }
-        ]
-      },
-      {
-        id: 'improve_defense',
-        title: 'Defensive Skills',
-        description: 'Develop your defensive fundamentals',
-        iconType: 'shield',
-        color: '#DBEAFE',
-        exercises: [
-          { name: 'Defensive Stance', duration: '5 min', difficulty: 'Beginner' },
-          { name: 'Lateral Movement', duration: '8 min', difficulty: 'Beginner' },
-          { name: 'Closeout Drills', duration: '10 min', difficulty: 'Intermediate' },
-          { name: 'Help Defense', duration: '12 min', difficulty: 'Intermediate' },
-          { name: 'On-Ball Defense', duration: '15 min', difficulty: 'Advanced' }
-        ]
-      },
-      {
-        id: 'become_more_athletic',
-        title: 'Athletic Training',
-        description: 'Build speed, agility, and athleticism',
-        iconType: 'muscle',
-        color: '#FEF3C7',
-        exercises: [
-          { name: 'Speed Ladder', duration: '10 min', difficulty: 'Beginner' },
-          { name: 'Agility Cones', duration: '12 min', difficulty: 'Intermediate' },
-          { name: 'Plyometric Jumps', duration: '15 min', difficulty: 'Advanced' },
-          { name: 'Sprint Training', duration: '20 min', difficulty: 'Advanced' },
-          { name: 'Balance Training', duration: '8 min', difficulty: 'Beginner' }
-        ]
-      }
-    ];
+    // Convert EXERCISE_CATEGORIES to the format expected by the UI
+    const categories = Object.entries(EXERCISE_CATEGORIES).map(([id, category]) => ({
+      id,
+      title: category.title,
+      description: category.description,
+      iconType: id === 'improve_shooting' ? 'target' : 
+                id === 'improve_ball_handling' ? 'refresh' :
+                id === 'develop_stepback' ? 'lightning' : 'target',
+      color: id === 'improve_shooting' ? '#FEF3C7' : 
+             id === 'improve_ball_handling' ? '#F0FDF4' :
+             id === 'develop_stepback' ? '#FEF2F2' : '#FEF3C7',
+      exercises: category.exercises.map(exercise => ({
+        name: exercise.title,
+        duration: exercise.duration,
+        difficulty: exercise.difficulty
+      }))
+    }));
 
     return (
       <View style={{ marginHorizontal: 24, marginBottom: 40 }}>
