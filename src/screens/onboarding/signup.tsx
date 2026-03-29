@@ -8,19 +8,49 @@ import * as AppleAuthentication from 'expo-apple-authentication';
 import * as Crypto from 'expo-crypto';
 import Constants from 'expo-constants';
 import { createUserWithEmailAndPassword, signInWithCredential, GoogleAuthProvider, OAuthProvider } from 'firebase/auth';
-import { firebaseAuth } from '../../utils/firebase';
+import { firebaseAuth, db } from '../../utils/firebase';
+import { doc, setDoc } from 'firebase/firestore';
 import { configureRevenueCat } from '../../utils/purchases';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useAppStore } from '../../store/useAppStore';
 import * as Haptics from 'expo-haptics';
 
 WebBrowser.maybeCompleteAuthSession();
 
 export default function Signup() {
   const navigation = useNavigation<any>();
+  const { profile, ageGroup, savePlanAfterSignup } = useAppStore();
 
   useFocusEffect(React.useCallback(() => {
     console.log('✅ Signup');
     return undefined;
   }, []));
+
+  // Function to save the generated plan to Firebase after successful signup
+  const saveUserPlanToFirebase = async (userId: string) => {
+    try {
+      // Get the temporary plan from AsyncStorage
+      const tempPlan = await AsyncStorage.getItem('tempGeneratedPlan');
+      if (!tempPlan) {
+        console.log('No temporary plan found');
+        return;
+      }
+
+      const generatedPlan = JSON.parse(tempPlan);
+      console.log('🎯 Saving plan to Firebase for user:', userId);
+      console.log('🎯 Profile from store:', profile);
+      console.log('🎯 AgeGroup from store:', ageGroup);
+
+      // Save plan, profile, and ageGroup to Firebase
+      await savePlanAfterSignup(userId, generatedPlan, profile, ageGroup);
+      
+      // Clear the temporary plan from AsyncStorage
+      await AsyncStorage.removeItem('tempGeneratedPlan');
+      console.log('🎯 Plan saved to Firebase and temp plan cleared');
+    } catch (error) {
+      console.error('Error saving plan to Firebase:', error);
+    }
+  };
 
   const extra = Constants.expoConfig?.extra as any;
 
@@ -90,6 +120,11 @@ export default function Signup() {
       await signInWithCredential(firebaseAuth, credential);
       await configureRevenueCat(firebaseAuth.currentUser?.uid);
       
+      // Save the user's plan to Firebase
+      if (firebaseAuth.currentUser?.uid) {
+        await saveUserPlanToFirebase(firebaseAuth.currentUser.uid);
+      }
+      
       navigation.navigate('Paywall');
     } catch (e: any) {
       if (e?.code === 'ERR_CANCELED' || e?.message?.includes('canceled') || e?.message?.includes('cancelled')) return;
@@ -121,6 +156,11 @@ export default function Signup() {
       await signInWithCredential(firebaseAuth, credential);
       await configureRevenueCat(firebaseAuth.currentUser?.uid);
       
+      // Save the user's plan to Firebase
+      if (firebaseAuth.currentUser?.uid) {
+        await saveUserPlanToFirebase(firebaseAuth.currentUser.uid);
+      }
+      
       navigation.navigate('Paywall');
     } catch (e: any) {
       if (e?.code === 'ERR_CANCELED' || e?.message?.includes('canceled') || e?.message?.includes('cancelled')) return;
@@ -142,6 +182,12 @@ export default function Signup() {
       
       await createUserWithEmailAndPassword(firebaseAuth, email.trim(), password);
       await configureRevenueCat(firebaseAuth.currentUser?.uid);
+      
+      // Save the user's plan to Firebase
+      if (firebaseAuth.currentUser?.uid) {
+        await saveUserPlanToFirebase(firebaseAuth.currentUser.uid);
+      }
+      
       navigation.navigate('Paywall');
     } catch (e: any) {
       console.log('Email signup error', e);
@@ -191,9 +237,9 @@ export default function Signup() {
     <View style={{ alignItems: 'center', marginTop: 16 }}>
       <Text allowFontScaling={false} style={{ color: '#B8860B', textAlign: 'center' }}>
         By signing up, you agree to our{' '}
-        <Text allowFontScaling={false} style={{ color: '#D4AF37', textDecorationLine: 'underline' }} onPress={() => Linking.openURL('https://courtai.info/Terms')}>Terms of Use</Text>
+        <Text allowFontScaling={false} style={{ color: '#D4AF37', textDecorationLine: 'underline' }} onPress={() => Linking.openURL('https://www.courtai.live/terms')}>Terms of Use</Text>
         {' '}and{' '}
-        <Text allowFontScaling={false} style={{ color: '#D4AF37', textDecorationLine: 'underline' }} onPress={() => Linking.openURL('https://courtai.info/Privacy')}>Privacy Policy</Text>.
+        <Text allowFontScaling={false} style={{ color: '#D4AF37', textDecorationLine: 'underline' }} onPress={() => Linking.openURL('https://www.courtai.live/privacy')}>Privacy Policy</Text>.
       </Text>
     </View>
   );

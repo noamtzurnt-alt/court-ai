@@ -9,16 +9,29 @@ import * as Crypto from 'expo-crypto';
 import Constants from 'expo-constants';
 import { signInWithEmailAndPassword, signInWithCredential, GoogleAuthProvider, OAuthProvider, deleteUser, signOut } from 'firebase/auth';
 import { firebaseAuth } from '../../utils/firebase';
+import { useAppStore } from '../../store/useAppStore';
 
 WebBrowser.maybeCompleteAuthSession();
 
 export default function Signin() {
   const navigation = useNavigation<any>();
+  const { loadUserData } = useAppStore();
 
   useFocusEffect(React.useCallback(() => {
     console.log('✅ Signin');
     return undefined;
   }, []));
+
+  // Function to load user data after successful signin
+  const loadUserDataAfterSignin = async (userId: string) => {
+    try {
+      console.log('🎯 Loading user data for:', userId);
+      await loadUserData(userId);
+      console.log('🎯 User data loaded successfully');
+    } catch (error) {
+      console.error('Error loading user data:', error);
+    }
+  };
 
   const extra = Constants.expoConfig?.extra as any;
   const [googleRequest, googleResponse, googlePromptAsync] = Google.useIdTokenAuthRequest({
@@ -64,7 +77,13 @@ export default function Signin() {
         const credential = GoogleAuthProvider.credential(idToken);
         const userCred = await signInWithCredential(firebaseAuth, credential);
         const ok = await rejectIfNewSocial(userCred);
-        if (ok) navigation.navigate('Home');
+        if (ok) {
+          // Load user data after successful signin
+          if (firebaseAuth.currentUser?.uid) {
+            await loadUserDataAfterSignin(firebaseAuth.currentUser.uid);
+          }
+          navigation.navigate('Home');
+        }
       }
     } catch (e: any) {
       if (e?.code === 'ERR_CANCELED') return;
@@ -92,7 +111,13 @@ export default function Signin() {
       const credential = provider.credential({ idToken: result.identityToken, rawNonce });
       const userCred = await signInWithCredential(firebaseAuth, credential);
       const ok = await rejectIfNewSocial(userCred);
-      if (ok) navigation.navigate('Home');
+      if (ok) {
+        // Load user data after successful signin
+        if (firebaseAuth.currentUser?.uid) {
+          await loadUserDataAfterSignin(firebaseAuth.currentUser.uid);
+        }
+        navigation.navigate('Home');
+      }
     } catch (e: any) {
       if (e?.code === 'ERR_CANCELED') return;
       console.log('Apple sign-in error', e);
@@ -110,6 +135,12 @@ export default function Signin() {
         return;
       }
       await signInWithEmailAndPassword(firebaseAuth, email.trim(), password);
+      
+      // Load user data after successful signin
+      if (firebaseAuth.currentUser?.uid) {
+        await loadUserDataAfterSignin(firebaseAuth.currentUser.uid);
+      }
+      
       navigation.navigate('Home');
     } catch (e: any) {
       console.log('Email sign-in error', e);

@@ -128,12 +128,12 @@ export const useAuthStore = create<AuthState>((set) => ({
     await signOut(firebaseAuth);
   },
   bootstrap: async () => {
-    console.log('Starting auth bootstrap...');
+    console.log('🔥 useAuthStore: Starting auth bootstrap...');
     set({ isLoading: true });
     
     // Set up the auth state listener
     onAuthStateChanged(firebaseAuth, (user) => {
-      console.log('Auth state changed:', user ? 'User logged in' : 'User logged out');
+      console.log('🔥 useAuthStore: Auth state changed:', user ? `User logged in: ${user.uid}` : 'User logged out');
       set({ user, isLoading: false });
     });
   },

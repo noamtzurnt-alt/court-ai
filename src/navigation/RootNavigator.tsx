@@ -2,6 +2,8 @@ import React, { useEffect } from 'react';
 import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useAuthStore } from '../store/useAuthStore';
+import { useAppStore } from '../store/useAppStore';
+import { useTrainingStore } from '../store/useTrainingStore';
 import OnboardingScreen from '../screens/onboarding/OnboardingScreen';
 import SplashScreen from '../screens/onboarding/SplashScreen';
 import Onboarding1 from '../screens/onboarding/Main';
@@ -111,20 +113,49 @@ const DarkTheme = {
 
 export default function RootNavigator() {
   const bootstrap = useAuthStore(s => s.bootstrap);
+  const { user } = useAuthStore();
+  const { loadUserData } = useAppStore();
+  const { loadUserStats, loadWorkoutHistory, loadDrillProgress, loadAchievements } = useTrainingStore();
   
   useEffect(() => {
-    console.log('RootNavigator: Initializing auth...');
+    console.log('🔥 RootNavigator: Initializing auth...');
     const initAuth = async () => {
       try {
         await bootstrap();
-        console.log('RootNavigator: Auth bootstrap completed');
+        console.log('🔥 RootNavigator: Auth bootstrap completed');
       } catch (error) {
-        console.error('RootNavigator: Auth bootstrap failed:', error);
+        console.error('🔥 RootNavigator: Auth bootstrap failed:', error);
       }
     };
     
     initAuth();
   }, [bootstrap]);
+
+  // Load user data when user is authenticated
+  useEffect(() => {
+    if (user?.uid) {
+      console.log('🔥 RootNavigator: Loading user data for:', user.uid);
+      const loadAllUserData = async () => {
+        try {
+          console.log('🔥 RootNavigator: Starting to load all user data...');
+          await Promise.all([
+            loadUserData(user.uid),
+            loadUserStats(),
+            loadWorkoutHistory(),
+            loadDrillProgress(),
+            loadAchievements()
+          ]);
+          console.log('🔥 RootNavigator: All user data loaded successfully!');
+        } catch (error) {
+          console.error('🔥 RootNavigator: Error loading user data:', error);
+        }
+      };
+      
+      loadAllUserData();
+    } else {
+      console.log('🔥 RootNavigator: No user authenticated, skipping data load');
+    }
+  }, [user?.uid, loadUserData, loadUserStats, loadWorkoutHistory, loadDrillProgress, loadAchievements]);
 
   return (
     <NavigationContainer theme={DarkTheme}>

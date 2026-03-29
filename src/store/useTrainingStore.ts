@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { firebaseAuth } from '../utils/firebase';
 import { doc, setDoc, getDoc, collection, addDoc, query, where, orderBy, getDocs, updateDoc } from 'firebase/firestore';
 import { db } from '../utils/firebase';
-import { notificationService } from '../utils/notifications';
+import { useAppStore } from './useAppStore';
 
 export interface Workout {
   id: string;
@@ -15,6 +15,7 @@ export interface Workout {
   completedAt: Date;
   points: number;
   status: 'completed' | 'in_progress' | 'cancelled';
+  goalId?: string; // The goal this workout is for (e.g., 'improve_shooting', 'better_layups')
 }
 
 export interface DrillProgress {
@@ -39,6 +40,7 @@ export interface UserStats {
   level: number;
   achievements: string[];
   lastWorkoutDate: Date | null;
+  lastOpenDate: Date | null;
   weeklyGoal: number; // workouts per week
   weeklyProgress: number; // current week workouts
   completedShootingDrills: number;
@@ -86,6 +88,9 @@ export type TrainingState = {
   // Initialize
   initialize: () => Promise<void>;
   
+  // Calculate streak
+  calculateStreak: () => number;
+  
   // Reset all data
   reset: () => void;
 };
@@ -94,12 +99,13 @@ const defaultUserStats: UserStats = {
   userId: '',
   totalWorkouts: 0,
   totalTimeSpent: 0,
-  currentStreak: 0,
+  currentStreak: 1,
   longestStreak: 0,
   totalPoints: 0,
   level: 1,
   achievements: [],
   lastWorkoutDate: null,
+  lastOpenDate: null,
   weeklyGoal: 3,
   weeklyProgress: 0,
   completedShootingDrills: 0,
@@ -128,7 +134,9 @@ export const useTrainingStore = create<TrainingState>((set, get) => ({
         userId: user.uid,
         completedAt: new Date(),
         points: 0,
-        status: 'in_progress'
+        status: 'in_progress',
+        // If goalId not provided, use profile goal as fallback
+        goalId: workoutData.goalId || useAppStore.getState().profile?.goal || undefined
       };
 
       set({ currentWorkout: workout, isWorkoutActive: true });
@@ -147,9 +155,13 @@ export const useTrainingStore = create<TrainingState>((set, get) => ({
       const user = firebaseAuth.currentUser;
       if (!user) throw new Error('User not authenticated');
 
-      // Add workout to Firestore
+      // Add workout to Firestore (include userId and goalId for analytics/category)
+      // Use goalId from workout if available, otherwise fallback to profile goal
+      const workoutGoalId = currentWorkout.goalId || useAppStore.getState().profile?.goal || null;
       const workoutRef = await addDoc(collection(db, 'workouts'), {
         ...currentWorkout,
+        userId: user.uid,
+        goalId: workoutGoalId,
         points,
         status: 'completed',
         completedAt: new Date()
@@ -157,6 +169,21 @@ export const useTrainingStore = create<TrainingState>((set, get) => ({
 
       // Update user stats
       const currentStats = get().userStats;
+      // Determine goal for this workout - use goalId from workout, not profile
+      let goalId: string | undefined = workoutGoalId || undefined;
+      // Fetch current workoutsByGoal from Firestore to avoid type constraints on local state
+      let workoutsByGoal: any = {};
+      try {
+        const userDocSnap = await getDoc(doc(db, 'users', user.uid));
+        if (userDocSnap.exists()) {
+          const data = userDocSnap.data() as any;
+          workoutsByGoal = data && data.workoutsByGoal ? { ...data.workoutsByGoal } : {};
+        }
+      } catch {}
+      if (goalId) {
+        const prev = parseInt(String(workoutsByGoal[goalId] || 0), 10);
+        workoutsByGoal[goalId] = prev + 1;
+      }
       
       // Count completed drills by category
       let shootingDrills = 0;
@@ -175,15 +202,22 @@ export const useTrainingStore = create<TrainingState>((set, get) => ({
           }
         });
       }
+
+      // Calculate streak
+      const newStreak = get().calculateStreak();
       
       await updateDoc(doc(db, 'users', user.uid), {
         totalWorkouts: currentStats?.totalWorkouts ? currentStats.totalWorkouts + 1 : 1,
         totalTimeSpent: currentStats?.totalTimeSpent ? currentStats.totalTimeSpent + currentWorkout.duration : currentWorkout.duration,
         totalPoints: currentStats?.totalPoints ? currentStats.totalPoints + points : points,
         lastWorkoutDate: new Date(),
+        currentStreak: newStreak,
+        longestStreak: Math.max(currentStats?.longestStreak || 0, newStreak),
         completedShootingDrills: (currentStats?.completedShootingDrills || 0) + shootingDrills,
         completedDribblingDrills: (currentStats?.completedDribblingDrills || 0) + dribblingDrills,
-        completedDefenseDrills: (currentStats?.completedDefenseDrills || 0) + defenseDrills
+        completedDefenseDrills: (currentStats?.completedDefenseDrills || 0) + defenseDrills,
+        // per-goal workout counters
+        workoutsByGoal
       });
 
       // Reload data
@@ -191,8 +225,8 @@ export const useTrainingStore = create<TrainingState>((set, get) => ({
       await get().loadWorkoutHistory();
       await get().checkAchievements();
 
-      // Send motivational notification
-      await notificationService.sendMotivationalMessage();
+      // Notifications disabled after workout completion per product decision
+      // await notificationService.sendMotivationalMessage();
 
       set({ currentWorkout: null, isWorkoutActive: false });
     } catch (error) {
@@ -210,19 +244,39 @@ export const useTrainingStore = create<TrainingState>((set, get) => ({
   loadUserStats: async () => {
     try {
       const user = firebaseAuth.currentUser;
-      if (!user) return;
+      if (!user) {
+        console.log('🔥 useTrainingStore: No user authenticated, skipping user stats load');
+        return;
+      }
 
+      console.log('🔥 useTrainingStore: Loading user stats for userId:', user.uid);
       const userDoc = await getDoc(doc(db, 'users', user.uid));
       if (userDoc.exists()) {
         const data = userDoc.data();
-        set({ userStats: { ...defaultUserStats, ...data, userId: user.uid } });
+        set({ userStats: { 
+          ...defaultUserStats, 
+          ...data, 
+          userId: user.uid,
+          // Normalize Firestore Timestamp fields if present
+          lastWorkoutDate: data.lastWorkoutDate ? data.lastWorkoutDate.toDate?.() ?? data.lastWorkoutDate : null,
+          lastOpenDate: data.lastOpenDate ? data.lastOpenDate.toDate?.() ?? data.lastOpenDate : null
+        } });
+        console.log('🔥 useTrainingStore: User stats loaded from Firebase:', {
+          totalWorkouts: data.totalWorkouts || 0,
+          currentStreak: data.currentStreak || 0,
+          isPremium: data.isPremium || false,
+          totalTimeSpent: data.totalTimeSpent || 0,
+          totalPoints: data.totalPoints || 0
+        });
       } else {
+        console.log('🔥 useTrainingStore: User document does not exist, creating new user stats...');
         // Create new user document
         await setDoc(doc(db, 'users', user.uid), defaultUserStats);
         set({ userStats: { ...defaultUserStats, userId: user.uid } });
+        console.log('🔥 useTrainingStore: New user stats document created in Firebase');
       }
     } catch (error) {
-      console.error('Error loading user stats:', error);
+      console.error('🔥 useTrainingStore: Error loading user stats:', error);
     }
   },
 
@@ -230,8 +284,12 @@ export const useTrainingStore = create<TrainingState>((set, get) => ({
   loadWorkoutHistory: async () => {
     try {
       const user = firebaseAuth.currentUser;
-      if (!user) return;
+      if (!user) {
+        console.log('🔥 useTrainingStore: No user authenticated, skipping workout history load');
+        return;
+      }
 
+      console.log('🔥 useTrainingStore: Loading workout history for userId:', user.uid);
       const workoutsQuery = query(
         collection(db, 'workouts'),
         where('userId', '==', user.uid)
@@ -248,8 +306,12 @@ export const useTrainingStore = create<TrainingState>((set, get) => ({
       workouts.sort((a, b) => b.completedAt.getTime() - a.completedAt.getTime());
 
       set({ workoutHistory: workouts });
+      console.log('🔥 useTrainingStore: Workout history loaded from Firebase:', {
+        workoutCount: workouts.length,
+        recentWorkouts: workouts.slice(0, 3).map(w => ({ title: w.title, completedAt: w.completedAt }))
+      });
     } catch (error) {
-      console.error('Error loading workout history:', error);
+      console.error('🔥 useTrainingStore: Error loading workout history:', error);
     }
   },
 
@@ -257,8 +319,12 @@ export const useTrainingStore = create<TrainingState>((set, get) => ({
   loadDrillProgress: async () => {
     try {
       const user = firebaseAuth.currentUser;
-      if (!user) return;
+      if (!user) {
+        console.log('🔥 useTrainingStore: No user authenticated, skipping drill progress load');
+        return;
+      }
 
+      console.log('🔥 useTrainingStore: Loading drill progress for userId:', user.uid);
       const drillsQuery = query(
         collection(db, 'drillProgress'),
         where('userId', '==', user.uid)
@@ -272,8 +338,12 @@ export const useTrainingStore = create<TrainingState>((set, get) => ({
       } as DrillProgress));
 
       set({ drillProgress });
+      console.log('🔥 useTrainingStore: Drill progress loaded from Firebase:', {
+        drillCount: drillProgress.length,
+        drills: drillProgress.map(d => ({ drillName: d.drillName, timesCompleted: d.timesCompleted }))
+      });
     } catch (error) {
-      console.error('Error loading drill progress:', error);
+      console.error('🔥 useTrainingStore: Error loading drill progress:', error);
     }
   },
 
@@ -281,8 +351,12 @@ export const useTrainingStore = create<TrainingState>((set, get) => ({
   loadAchievements: async () => {
     try {
       const user = firebaseAuth.currentUser;
-      if (!user) return;
+      if (!user) {
+        console.log('🔥 useTrainingStore: No user authenticated, skipping achievements load');
+        return;
+      }
 
+      console.log('🔥 useTrainingStore: Loading achievements for userId:', user.uid);
       const achievementsQuery = query(collection(db, 'achievements'));
       const querySnapshot = await getDocs(achievementsQuery);
       const achievements: Achievement[] = querySnapshot.docs.map(doc => ({
@@ -292,8 +366,12 @@ export const useTrainingStore = create<TrainingState>((set, get) => ({
       } as Achievement));
 
       set({ achievements });
+      console.log('🔥 useTrainingStore: Achievements loaded from Firebase:', {
+        achievementCount: achievements.length,
+        unlockedAchievements: achievements.filter(a => a.unlockedAt).length
+      });
     } catch (error) {
-      console.error('Error loading achievements:', error);
+      console.error('🔥 useTrainingStore: Error loading achievements:', error);
     }
   },
 
@@ -371,7 +449,7 @@ export const useTrainingStore = create<TrainingState>((set, get) => ({
         newAchievements.push('20_hours');
       }
 
-      // Update achievements if any new ones
+      // Update achievements if any new ones (no push notifications – in-app only)
       if (newAchievements.length > 0) {
         const updatedAchievements = [...userStats.achievements, ...newAchievements];
         await updateDoc(doc(db, 'users', user.uid), {
@@ -379,15 +457,82 @@ export const useTrainingStore = create<TrainingState>((set, get) => ({
         });
         
         set({ userStats: { ...userStats, achievements: updatedAchievements } });
-        
-        // Send achievement notifications
-        for (const achievement of newAchievements) {
-          await notificationService.sendAchievementNotification(achievement);
-        }
       }
     } catch (error) {
       console.error('Error checking achievements:', error);
     }
+  },
+
+  // Calculate streak
+  calculateStreak: () => {
+    const { workoutHistory, userStats } = get();
+    
+    if (!workoutHistory || workoutHistory.length === 0) {
+      return 1; // Start with 1 day streak
+    }
+
+    // Sort workouts by completion date (most recent first)
+    const sortedWorkouts = [...workoutHistory].sort((a, b) => 
+      b.completedAt.getTime() - a.completedAt.getTime()
+    );
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    
+    let streak = 0;
+    let currentDate = new Date(today);
+    
+    // Check if there's a workout today
+    const hasWorkoutToday = sortedWorkouts.some(workout => {
+      const workoutDate = new Date(workout.completedAt);
+      workoutDate.setHours(0, 0, 0, 0);
+      return workoutDate.getTime() === currentDate.getTime();
+    });
+    
+    if (hasWorkoutToday) {
+      streak = 1;
+      currentDate.setDate(currentDate.getDate() - 1);
+    } else {
+      // No workout today, check if we missed a day
+      const yesterday = new Date(today);
+      yesterday.setDate(yesterday.getDate() - 1);
+      
+      const hasWorkoutYesterday = sortedWorkouts.some(workout => {
+        const workoutDate = new Date(workout.completedAt);
+        workoutDate.setHours(0, 0, 0, 0);
+        return workoutDate.getTime() === yesterday.getTime();
+      });
+      
+      if (hasWorkoutYesterday) {
+        // User missed today but had workout yesterday, reset streak
+        return 1;
+      } else {
+        // Check consecutive days backwards
+        while (currentDate >= new Date('2020-01-01')) { // Reasonable start date
+          const hasWorkoutOnDate = sortedWorkouts.some(workout => {
+            const workoutDate = new Date(workout.completedAt);
+            workoutDate.setHours(0, 0, 0, 0);
+            return workoutDate.getTime() === currentDate.getTime();
+          });
+          
+          if (hasWorkoutOnDate) {
+            streak++;
+            currentDate.setDate(currentDate.getDate() - 1);
+          } else {
+            break;
+          }
+        }
+        
+        // If we found consecutive days, add 1 for today
+        if (streak > 0) {
+          streak++;
+        } else {
+          streak = 1; // Start fresh
+        }
+      }
+    }
+    
+    return Math.max(streak, 1); // Always return at least 1
   },
 
   // Initialize all data

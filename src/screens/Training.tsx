@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, Text, StatusBar, TouchableOpacity, ScrollView, Image, Animated } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import Svg, { Path, Circle, Rect, Line } from 'react-native-svg';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { useAppStore } from '../store/useAppStore';
@@ -7,17 +8,67 @@ import { useTrainingStore } from '../store/useTrainingStore';
 import { useDarkModeStore } from '../store/useDarkModeStore';
 import { getExercisesByGoal } from '../utils/exercises';
 import LogoHeader from '../components/LogoHeader';
+import { useAuthStore } from '../store/useAuthStore';
+
+// Helper function to format duration (same as Home.tsx)
+const formatDuration = (minutes: number): string => {
+  if (minutes < 60) {
+    return `${minutes}m`;
+  }
+  const hours = Math.floor(minutes / 60);
+  const remainingMinutes = minutes % 60;
+  if (remainingMinutes === 0) {
+    return `${hours}h`;
+  }
+  return `${hours}h ${remainingMinutes}m`;
+};
 
 export default function Training() {
   const navigation = useNavigation<any>();
   const { profile, ageGroup, isPremium, updateWorkoutSchedule, removeMissedWorkout } = useAppStore();
-  const { userStats } = useTrainingStore();
+  const { userStats, isWorkoutActive } = useTrainingStore();
+  const [hasActiveTimer, setHasActiveTimer] = React.useState(false);
   const { isDarkMode } = useDarkModeStore();
+  const { user } = useAuthStore();
   
   // Animation values
   const fadeAnim = React.useRef(new Animated.Value(0)).current;
   const slideAnim = React.useRef(new Animated.Value(30)).current;
   const scaleAnim = React.useRef(new Animated.Value(0.8)).current;
+  
+  // State for goal selection dropdown
+  const [showGoalDropdown, setShowGoalDropdown] = React.useState(false);
+  const [selectedGoal, setSelectedGoal] = React.useState(profile?.goal || 'improve_shooting');
+  
+  // Available goals with SVG icons
+  const goals = [
+    { id: 'improve_shooting', title: 'Shooting', icon: 'target' },
+    { id: 'better_layups', title: 'Layups', icon: 'basketball' },
+    { id: 'develop_stepback', title: 'Stepback', icon: 'lightning' },
+    { id: 'improve_ball_handling', title: 'Ball Handling', icon: 'refresh' },
+    { id: 'improve_defense', title: 'Defense', icon: 'shield' },
+    { id: 'become_more_athletic', title: 'Athletic', icon: 'muscle' }
+  ];
+
+  // Map goals to exercise categories (shared between components)
+  const goalToCategoryMap: { [key: string]: string } = {
+    'improve_shooting': 'shooting',
+    'better_layups': 'layups',
+    'develop_stepback': 'step_back',
+    'improve_ball_handling': 'ball_handling',
+    'improve_defense': 'defense',
+    'become_more_athletic': 'athletic'
+  };
+
+  // Short motivational line per goal (max 4 words)
+  const goalMotivationMap: { [key: string]: string } = {
+    'improve_shooting': 'Sharpen your shot',
+    'better_layups': 'Finish strong today',
+    'develop_stepback': 'Create space, score',
+    'improve_ball_handling': 'Control every dribble',
+    'improve_defense': 'Lock down today',
+    'become_more_athletic': 'Explode, jump higher'
+  };
 
   useFocusEffect(React.useCallback(() => {
     console.log('✅ Training');
@@ -42,8 +93,37 @@ export default function Training() {
       })
     ]).start();
     
+    // Detect persisted active timer (survives app restarts)
+    (async () => {
+      try {
+        const key = `workoutTimerState_${user?.uid || 'anon'}`;
+        const raw = await AsyncStorage.getItem(key);
+        if (raw) {
+          const s = JSON.parse(raw);
+          let remaining = s.timeRemaining || 0;
+          if (s.isRunning && !s.isPaused) {
+            const elapsed = Math.floor((Date.now() - (s.savedAt || Date.now())) / 1000);
+            remaining = Math.max(remaining - elapsed, 0);
+          }
+          const active = remaining > 0 && (s.isRunning || s.isPaused);
+          setHasActiveTimer(!!active);
+        } else {
+          setHasActiveTimer(false);
+        }
+      } catch {
+        setHasActiveTimer(false);
+      }
+    })();
+
     return undefined;
   }, [fadeAnim, slideAnim, scaleAnim]));
+  
+  // Update selectedGoal when profile changes
+  React.useEffect(() => {
+    if (profile?.goal) {
+      setSelectedGoal(profile.goal);
+    }
+  }, [profile?.goal]);
 
   const getThemeColors = () => {
     return isDarkMode ? {
@@ -66,6 +146,26 @@ export default function Training() {
   };
 
   const colors = getThemeColors();
+
+  // Helper function to render SVG icons for goals (same as YourPlan.tsx)
+  const renderIconForKey = (key: string, size = 24, color = '#FFFFFF') => {
+    switch (key) {
+      case 'target':
+        return <TargetIcon size={size} color={color} />;
+      case 'basketball':
+        return <BasketballIcon size={size} color={color} />;
+      case 'lightning':
+        return <LightningIcon size={size} color={color} />;
+      case 'refresh':
+        return <RefreshIcon size={size} color={color} />;
+      case 'shield':
+        return <ShieldIcon size={size} color={color} />;
+      case 'muscle':
+        return <MuscleIcon size={size} color={color} />;
+      default:
+        return <TargetIcon size={size} color={color} />;
+    }
+  };
 
   // SVG Icon Components
   const TargetIcon = ({ size = 24, color = colors.accent }) => (
@@ -166,19 +266,52 @@ export default function Training() {
 
   const getPersonalizedWorkout = () => {
     // Get the user's actual training plan
+    if (!profile) {
+      // Fallback to basic exercises if no profile
+      const exercises = getExercisesByGoal(selectedGoal);
+    const fallbackTitles = {
+      'improve_shooting': 'Shooting Mastery',
+      'better_layups': 'Layup & Finishing',
+      'develop_stepback': 'Stepback Jumper',
+      'improve_ball_handling': 'Ball Control',
+      'improve_defense': 'Defensive Skills',
+      'become_more_athletic': 'Athletic Training'
+    } as const;
+    const dynamicTitle = fallbackTitles[selectedGoal as keyof typeof fallbackTitles] || 'Personalized Workout';
+      return {
+      title: dynamicTitle,
+        description: 'Basic basketball training exercises',
+      drills: exercises.map(ex => ex?.name || 'Exercise'),
+      exercises: exercises.slice(0, 3),
+        color: '#FEF3C7',
+        icon: <BasketballIcon size={24} color={colors.accent} />
+      };
+    }
+    
     const { generatePersonalizedPlan } = require('../utils/planEngine');
-    const trainingPlan = generatePersonalizedPlan(profile);
+    // Create a temporary profile with selected goal for workout generation
+    const tempProfile = { ...profile, goal: selectedGoal };
+    const trainingPlan = tempProfile ? generatePersonalizedPlan(tempProfile) : null;
     
     if (!trainingPlan || !trainingPlan.weeklySchedule) {
       // Fallback to basic exercises if no plan
-      const exercises = getExercisesByGoal(profile?.goal || 'improve_shooting');
+    const exercises = getExercisesByGoal(selectedGoal || 'improve_shooting');
       const selectedExercises = exercises.slice(0, 3);
       
       // Get duration from training plan or use default
       const planDuration = trainingPlan?.duration || 90;
+    const fallbackTitles = {
+      'improve_shooting': 'Shooting Mastery',
+      'better_layups': 'Layup & Finishing',
+      'develop_stepback': 'Stepback Jumper',
+      'improve_ball_handling': 'Ball Control',
+      'improve_defense': 'Defensive Skills',
+      'become_more_athletic': 'Athletic Training'
+    } as const;
+    const dynamicTitle = fallbackTitles[selectedGoal as keyof typeof fallbackTitles] || 'Personalized Workout';
       
       return {
-        title: 'Personalized Workout',
+      title: dynamicTitle,
         duration: `${planDuration} min`,
         difficulty: 'Intermediate',
         drills: selectedExercises.map(exercise => exercise?.name || 'Exercise'),
@@ -273,13 +406,13 @@ export default function Training() {
     const difficultyLevel = workout.difficulty || trainingPlan.intensity || 'Intermediate';
     
     return {
-      title: workoutTitles[profile?.goal as keyof typeof workoutTitles] || workout.title || 'Personalized Workout',
+      title: workoutTitles[selectedGoal as keyof typeof workoutTitles] || workout.title || 'Personalized Workout',
       duration: `${totalDuration} min`,
       difficulty: difficultyLevel,
       drills: exercises.map((exercise: any) => exercise?.name || 'Exercise'),
       exercises: exercises,
       color: '#FEF3C7',
-      icon: workoutIcons[profile?.goal as keyof typeof workoutIcons] || <BasketballIcon size={24} color={colors.accent} />
+      icon: workoutIcons[selectedGoal as keyof typeof workoutIcons] || <BasketballIcon size={24} color={colors.accent} />
     };
   };
 
@@ -295,8 +428,11 @@ export default function Training() {
       const todayIndex = today.getDay();
       
       // Get today's workout from the plan
+      if (!profile) return { completed: 0, total: workout.drills.length };
+      
       const { generatePersonalizedPlan } = require('../utils/planEngine');
-      const trainingPlan = generatePersonalizedPlan(profile);
+      const tempProfile = { ...profile, goal: selectedGoal };
+      const trainingPlan = tempProfile ? generatePersonalizedPlan(tempProfile) : null;
       
       if (!trainingPlan || !trainingPlan.weeklySchedule || !trainingPlan.weeklySchedule[todayIndex]) {
         return { completed: 0, total: workout.drills.length };
@@ -319,50 +455,171 @@ export default function Training() {
     };
 
     const progress = getWorkoutProgress();
+    const selectedGoalData = goals.find(g => g.id === selectedGoal);
+    const motivationLine =
+      goalMotivationMap[selectedGoal] || 'Stay locked in';
+
+    const handleDrillPress = (drillName: string) => {
+      try {
+        const { EXERCISE_CATEGORIES } = require('../utils/videoConfig');
+        const categories = EXERCISE_CATEGORIES || {};
+        const primaryCategoryId = goalToCategoryMap[selectedGoal] || 'shooting';
+        const primaryCategory = (categories as any)[primaryCategoryId];
+
+        let matchedExercise: any | undefined;
+
+        if (primaryCategory?.exercises) {
+          matchedExercise = primaryCategory.exercises.find(
+            (ex: any) => ex?.title === drillName
+          );
+        }
+
+        if (!matchedExercise) {
+          for (const key of Object.keys(categories)) {
+            const cat: any = (categories as any)[key];
+            if (!cat?.exercises) continue;
+            const found = cat.exercises.find((ex: any) => ex?.title === drillName);
+            if (found) {
+              matchedExercise = found;
+              break;
+            }
+          }
+        }
+
+        if (matchedExercise) {
+          navigation.navigate('ExerciseDetail', { exerciseData: matchedExercise });
+        }
+      } catch (e) {
+        console.log('Failed to open drill video from Training screen', e);
+      }
+    };
     
     return (
       <View style={{ marginHorizontal: 24, marginBottom: 24 }}>
         <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '900', fontSize: 20, marginBottom: 16 }}>Your Personalized Workout</Text>
         
         <View style={{ backgroundColor: colors.cardBackground, borderRadius: 16, padding: 20, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 8, elevation: 4, borderWidth: 2, borderColor: colors.accent }}>
+          {/* Goal Selection Dropdown */}
+          <View style={{ marginBottom: 16 }}>
+            <TouchableOpacity 
+              onPress={() => setShowGoalDropdown(!showGoalDropdown)}
+              style={{ 
+                flexDirection: 'row', 
+                alignItems: 'center', 
+                justifyContent: 'space-between',
+                backgroundColor: colors.accent + '20',
+                borderRadius: 12,
+                padding: 12,
+                borderWidth: 2,
+                borderColor: colors.accent
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <View style={{ marginRight: 8 }}>
+                  {renderIconForKey(selectedGoalData?.icon || 'target', 20, colors.accent)}
+                </View>
+                <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '700', fontSize: 16 }}>
+                  {selectedGoalData?.title} Training
+                </Text>
+              </View>
+              <Text allowFontScaling={false} style={{ color: colors.accent, fontSize: 18, fontWeight: '700' }}>
+                {showGoalDropdown ? '▲' : '▼'}
+              </Text>
+            </TouchableOpacity>
+            
+            {showGoalDropdown && (
+              <View style={{ 
+                backgroundColor: colors.cardBackground, 
+                borderRadius: 12, 
+                marginTop: 8,
+                borderWidth: 1,
+                borderColor: colors.border,
+                shadowColor: '#000',
+                shadowOffset: { width: 0, height: 2 },
+                shadowOpacity: 0.1,
+                shadowRadius: 4,
+                elevation: 2
+              }}>
+                {goals.map((goal) => (
+                  <TouchableOpacity
+                    key={goal.id}
+                    onPress={() => {
+                      setSelectedGoal(goal.id as typeof selectedGoal);
+                      setShowGoalDropdown(false);
+                    }}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      padding: 12,
+                      borderBottomWidth: goal.id !== goals[goals.length - 1].id ? 1 : 0,
+                      borderBottomColor: colors.border,
+                      backgroundColor: selectedGoal === goal.id ? colors.accent + '20' : 'transparent'
+                    }}
+                  >
+                    <View style={{ marginRight: 12 }}>
+                      {renderIconForKey(goal.icon, 18, selectedGoal === goal.id ? colors.accent : colors.text)}
+                    </View>
+                    <Text allowFontScaling={false} style={{ 
+                      color: selectedGoal === goal.id ? colors.accent : colors.text, 
+                      fontWeight: selectedGoal === goal.id ? '700' : '500',
+                      fontSize: 14
+                    }}>
+                      {goal.title}
+                    </Text>
+                    {selectedGoal === goal.id && (
+                      <Text allowFontScaling={false} style={{ color: colors.accent, fontSize: 16, marginLeft: 'auto' }}>✓</Text>
+                    )}
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+          </View>
+          
           <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 16 }}>
             <View style={{ width: 50, height: 50, borderRadius: 25, backgroundColor: workout.color, alignItems: 'center', justifyContent: 'center', marginRight: 16 }}>
-              <Text allowFontScaling={false} style={{ fontSize: 24 }}>{workout.icon}</Text>
+              {renderIconForKey(goals.find(g => g.id === selectedGoal)?.icon || 'target', 24, '#1A1A1A')}
             </View>
             <View style={{ flex: 1 }}>
               <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '900', fontSize: 18 }}>{workout.title}</Text>
-              <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 14, marginTop: 2 }}>{workout.duration} • {workout.difficulty}</Text>
-              <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 12, marginTop: 2 }}>
-                {progress.completed}/{progress.total} drills completed
+              <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 14, marginTop: 2 }}>
+                {formatDuration(parseInt(workout.duration || '60'))}
+              </Text>
+              <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 12, marginTop: 4 }}>
+                {motivationLine}
               </Text>
             </View>
           </View>
           
-          <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 14, marginBottom: 12 }}>Today's drills:</Text>
-          {workout.drills.map((drill: any, index: number) => (
-            <View key={index} style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
-              <Text allowFontScaling={false} style={{ color: index < progress.completed ? '#10B981' : colors.text, fontSize: 16, marginRight: 8 }}>
-                {index < progress.completed ? '✓' : '•'}
-              </Text>
-              <Text allowFontScaling={false} style={{ 
-                color: index < progress.completed ? '#10B981' : colors.text, 
-                fontSize: 14,
-                textDecorationLine: index < progress.completed ? 'line-through' : 'none'
-              }}>
-                {drill}
-              </Text>
-            </View>
-          ))}
-          
           <TouchableOpacity 
-            onPress={() => {
-              // Navigate to workout timer with workout data
+            onPress={async () => {
+              // If a workout is already active or persisted, resume with precise saved state
+              if (isWorkoutActive || hasActiveTimer) {
+                try {
+                  const key = `workoutTimerState_${user?.uid || 'anon'}`;
+                  const raw = await AsyncStorage.getItem(key);
+                  if (raw) {
+                    const s = JSON.parse(raw);
+                    let remaining = s.timeRemaining || 0;
+                    if (s.isRunning && !s.isPaused) {
+                      const elapsed = Math.floor((Date.now() - (s.savedAt || Date.now())) / 1000);
+                      remaining = Math.max(remaining - elapsed, 0);
+                    }
+                    navigation.navigate('WorkoutTimer', { resume: true, savedTimeRemaining: remaining, savedTotal: s.total || remaining });
+                    return;
+                  }
+                } catch {}
+                navigation.navigate('WorkoutTimer', { resume: true });
+                return;
+              }
+
+              // Otherwise, start a new workout session with current plan data
               const workoutData = {
                 title: workout.title,
-                totalDuration: parseInt(workout.duration) * 60, // Convert minutes to seconds
+                totalDuration: parseInt(workout.duration || '60') * 60,
+                goalId: selectedGoal, // Pass the selected goal
                 exercises: (workout.exercises || []).filter((ex: any) => ex && ex.name).map((exercise: any) => ({
                   name: exercise?.name || 'Exercise',
-                  duration: (exercise?.duration || 5) * 60, // Convert minutes to seconds
+                  duration: (exercise?.duration || 5) * 60,
                   sets: exercise?.sets || 1,
                   reps: exercise?.reps || 10,
                   instructions: exercise?.instructions || 'Follow proper form',
@@ -379,12 +636,13 @@ export default function Training() {
                   'Build muscle memory and consistency'
                 ]
               };
-              
               navigation.navigate('WorkoutTimer', { workoutData });
             }}
             style={{ backgroundColor: colors.accent, borderRadius: 12, padding: 16, alignItems: 'center', marginTop: 16 }}
           >
-            <Text allowFontScaling={false} style={{ color: '#1A1A1A', fontWeight: '700', fontSize: 16 }}>Start Workout</Text>
+            <Text allowFontScaling={false} style={{ color: '#1A1A1A', fontWeight: '700', fontSize: 16 }}>
+              {isWorkoutActive || hasActiveTimer ? 'Continue Workout' : 'Start Workout'}
+            </Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -392,10 +650,18 @@ export default function Training() {
   };
 
   const ExerciseLibrary = () => {
+    // Map goals to exercise categories
+    const goalToCategoryMap: { [key: string]: string } = {
+      'improve_shooting': 'shooting',
+      'better_layups': 'layups',
+      'develop_stepback': 'step_back',
+      'improve_ball_handling': 'ball_handling',
+      'improve_defense': 'defense',
+      'become_more_athletic': 'athletic'
+    };
+    
     // Get current goal and create personalized text
     const getGoalText = () => {
-      if (!profile?.goal) return "Prepare for your training";
-      
       const goalTexts = {
         'improve_shooting': 'Shooting exercises for your training',
         'better_layups': 'Layup exercises for your training', 
@@ -405,7 +671,27 @@ export default function Training() {
         'become_more_athletic': 'Athletic exercises for your training'
       };
       
-      return goalTexts[profile.goal as keyof typeof goalTexts] || "Prepare for your training";
+      return goalTexts[selectedGoal as keyof typeof goalTexts] || "Prepare for your training";
+    };
+    
+    const selectedCategoryId = goalToCategoryMap[selectedGoal] || 'shooting';
+    
+    // Get category data from EXERCISE_CATEGORIES
+    const getCategoryData = () => {
+      const { EXERCISE_CATEGORIES } = require('../utils/videoConfig');
+      const category = EXERCISE_CATEGORIES[selectedCategoryId];
+      if (!category) return null;
+      
+      return {
+        id: selectedCategoryId,
+        title: category.title,
+        description: category.description,
+        exercises: category.exercises.map((exercise: any) => ({
+          name: exercise.title,
+          duration: exercise.duration,
+          difficulty: exercise.difficulty
+        }))
+      };
     };
 
     const LibraryIcon = ({ size = 24, color = colors.accent }) => (
@@ -415,6 +701,8 @@ export default function Training() {
         <Path d="M8 7h8M8 11h8M8 15h4" stroke={color} strokeWidth="2"/>
       </Svg>
     );
+
+    const categoryData = getCategoryData();
 
     return (
       <Animated.View style={{
@@ -428,7 +716,15 @@ export default function Training() {
         </Text>
         
         <TouchableOpacity 
-          onPress={() => navigation.navigate('Exercises')}
+          onPress={() => {
+            if (categoryData) {
+              // Navigate directly to the selected category
+              navigation.navigate('ExerciseCategory', { category: categoryData });
+            } else {
+              // Fallback to Exercises screen
+              navigation.navigate('Exercises');
+            }
+          }}
           style={{ 
             backgroundColor: colors.cardBackground, 
             borderRadius: 16, 
@@ -452,7 +748,7 @@ export default function Training() {
               justifyContent: 'center', 
               marginRight: 16 
             }}>
-              <LibraryIcon size={24} color={colors.accent} />
+              {renderIconForKey(goals.find(g => g.id === selectedGoal)?.icon || 'target', 24, '#1A1A1A')}
             </View>
             <View style={{ flex: 1 }}>
               <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '700', fontSize: 18, marginBottom: 4 }}>
@@ -514,7 +810,7 @@ export default function Training() {
               justifyContent: 'center', 
               marginRight: 16 
             }}>
-              <AllExercisesIcon size={24} color={colors.accent} />
+              <AllExercisesIcon size={24} color={'#1A1A1A'} />
             </View>
             <View style={{ flex: 1 }}>
               <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '700', fontSize: 18, marginBottom: 4 }}>

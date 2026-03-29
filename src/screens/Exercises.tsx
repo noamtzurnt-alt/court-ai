@@ -119,7 +119,7 @@ export default function Exercises() {
     <LogoHeader 
       title="Exercise Library"
       showBackButton={true}
-      onBackPress={() => navigation.navigate('Home')}
+      onBackPress={() => navigation.navigate('Training')}
     />
   );
 
@@ -129,12 +129,18 @@ export default function Exercises() {
       id,
       title: category.title,
       description: category.description,
-      iconType: id === 'improve_shooting' ? 'target' : 
-                id === 'improve_ball_handling' ? 'refresh' :
-                id === 'develop_stepback' ? 'lightning' : 'target',
-      color: id === 'improve_shooting' ? '#FEF3C7' : 
-             id === 'improve_ball_handling' ? '#F0FDF4' :
-             id === 'develop_stepback' ? '#FEF2F2' : '#FEF3C7',
+      iconType: id === 'shooting' ? 'target' : 
+                id === 'ball_handling' ? 'refresh' :
+                id === 'step_back' ? 'lightning' :
+                id === 'defense' ? 'shield' :
+                id === 'athletic' ? 'muscle' :
+                id === 'layups' ? 'basketball' : 'target',
+      color: id === 'shooting' ? '#FEF3C7' : 
+             id === 'ball_handling' ? '#F0FDF4' :
+             id === 'step_back' ? '#FEF2F2' :
+             id === 'defense' ? '#EFF6FF' :
+             id === 'athletic' ? '#F0FDF4' :
+             id === 'layups' ? '#FEF3C7' : '#FEF3C7',
       exercises: category.exercises.map(exercise => ({
         name: exercise.title,
         duration: exercise.duration,

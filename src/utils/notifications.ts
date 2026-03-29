@@ -36,16 +36,9 @@ export class NotificationService {
     if (this.isInitialized) return;
 
     try {
-      // Request permissions
-      const { status: existingStatus } = await Notifications.getPermissionsAsync();
-      let finalStatus = existingStatus;
-
-      if (existingStatus !== 'granted') {
-        const { status } = await Notifications.requestPermissionsAsync();
-        finalStatus = status;
-      }
-
-      if (finalStatus !== 'granted') {
+      // Check permissions (do NOT request here – permission prompt is controlled by screens like PaywallStep2)
+      const { status } = await Notifications.getPermissionsAsync();
+      if (status !== 'granted') {
         console.log('Notification permissions not granted');
         return;
       }
@@ -142,7 +135,6 @@ export class NotificationService {
       const identifier = await Notifications.scheduleNotificationAsync({
         content: {
           title: '⏰ Free Trial Ending Soon!',
-          body: 'Your 3-day free trial ends tomorrow. Don\'t miss out on Court AI\'s full features!',
           data: { type: 'trial_reminder' },
         },
         trigger: {
@@ -292,6 +284,24 @@ export class NotificationService {
       console.log('Notification cancelled:', identifier);
     } catch (error) {
       console.error('Error cancelling notification:', error);
+    }
+  }
+
+  // Cancel only training reminders (keep other notifications like trial reminders)
+  async cancelTrainingReminders(): Promise<void> {
+    try {
+      const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+      const trainingIds = scheduled
+        .filter(req => (req.content.data as any)?.type === 'training_reminder')
+        .map(req => req.identifier);
+
+      for (const id of trainingIds) {
+        await Notifications.cancelScheduledNotificationAsync(id);
+      }
+
+      console.log('Training reminders cancelled:', trainingIds);
+    } catch (error) {
+      console.error('Error cancelling training reminders:', error);
     }
   }
 

@@ -116,11 +116,11 @@ const getAgeBasedPlan = (ageGroup: string, commitment: string) => {
   };
 
   const commitmentMultipliers = {
-    '1-2': { duration: 0.8, frequency: 0.6 },
-    '3-4': { duration: 1.0, frequency: 0.8 },
-    '5+': { duration: 1.2, frequency: 1.0 },
-    '5': { duration: 1.2, frequency: 1.0 },
-    'not_sure': { duration: 0.9, frequency: 0.7 }
+    '1-2': { duration: 0.8, frequency: 0.4 }, // 1-2 days per week
+    '3-4': { duration: 1.0, frequency: 0.6 }, // 3-4 days per week  
+    '5+': { duration: 1.2, frequency: 0.8 }, // 5+ days per week
+    '5': { duration: 1.2, frequency: 0.8 },
+    'not_sure': { duration: 0.9, frequency: 0.5 }
   };
 
   const base = agePlans[ageGroup as keyof typeof agePlans] || agePlans['A26_PLUS'];
@@ -221,13 +221,53 @@ const generateWeeklySchedule = (profile: UserProfile, basePlan: any): WeeklyWork
   // Focus areas based on profile
   const focusAreas = getFocusAreas(profile);
   
+  // Create workout days array based on user's commitment
+  const workoutDays: number[] = [];
+  
+  // Get exact number of workout days based on commitment
+  let targetWorkouts: number;
+  switch (profile.commitmentPerWeek) {
+    case '1-2':
+      targetWorkouts = Math.floor(Math.random() * 2) + 1; // 1 or 2 days
+      break;
+    case '3-4':
+      targetWorkouts = Math.floor(Math.random() * 2) + 3; // 3 or 4 days
+      break;
+    case '5+':
+      targetWorkouts = Math.floor(Math.random() * 2) + 5; // 5 or 6 days
+      break;
+    default:
+      targetWorkouts = 4; // Default to 4 days
+  }
+  
+  // Distribute workouts evenly across the week
+  if (targetWorkouts <= 3) {
+    // For 1-3 workouts, spread them out
+    const intervals = Math.floor(7 / targetWorkouts);
+    for (let i = 0; i < targetWorkouts; i++) {
+      workoutDays.push(i * intervals);
+    }
+  } else if (targetWorkouts === 4) {
+    // For 4 workouts, use Mon, Tue, Thu, Fri
+    workoutDays.push(1, 2, 4, 5);
+  } else if (targetWorkouts === 5) {
+    // For 5 workouts, use Mon, Tue, Wed, Thu, Fri
+    workoutDays.push(1, 2, 3, 4, 5);
+  } else if (targetWorkouts === 6) {
+    // For 6 workouts, use Mon, Tue, Wed, Thu, Fri, Sat
+    workoutDays.push(1, 2, 3, 4, 5, 6);
+  } else {
+    // For 7 workouts, use all days
+    workoutDays.push(0, 1, 2, 3, 4, 5, 6);
+  }
+  
   // Create full week schedule
   for (let i = 0; i < 7; i++) {
     const day = days[i];
     
-    if (i < basePlan.frequency) {
+    if (workoutDays.includes(i)) {
       // Workout day
-      const focus = focusAreas[i % focusAreas.length];
+      const focus = focusAreas[workoutDays.indexOf(i) % focusAreas.length];
       schedule.push({
         day,
         type: 'workout',

@@ -35,7 +35,7 @@ interface WorkoutProgressData {
 export default function WorkoutProgress() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
-  const { completeWorkout, currentWorkout, isWorkoutActive } = useTrainingStore();
+  const { completeWorkout, startWorkout, currentWorkout, isWorkoutActive } = useTrainingStore();
   const { profile } = useAppStore();
   const { isDarkMode } = useDarkModeStore();
 
@@ -159,7 +159,7 @@ export default function WorkoutProgress() {
       
       // Get the user's training plan to calculate appropriate points
       const { generatePersonalizedPlan } = require('../utils/planEngine');
-      const trainingPlan = generatePersonalizedPlan(profile);
+      const trainingPlan = profile ? generatePersonalizedPlan(profile) : null;
       
       let points = Math.floor(duration / 60) * 10; // Base points
       let planAdherence = false;
@@ -188,6 +188,17 @@ export default function WorkoutProgress() {
         }
       }
       
+      // Ensure a workout is active in the store before completing
+      if (!isWorkoutActive || !currentWorkout) {
+        await startWorkout({
+          title: workoutData.title,
+          duration: workoutData.totalDuration, // keep consistent with timer usage (seconds)
+          difficulty: 'intermediate',
+          type: 'personalized',
+          drills: (workoutData.exercises || []).map(ex => ex?.name || 'Exercise')
+        });
+      }
+
       await completeWorkout(points);
       
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);

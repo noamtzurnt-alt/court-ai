@@ -4,6 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Achievement, Plan, Profile, WorkoutLog, AgeGroup } from '../types';
 import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
 import { db } from '../utils/firebase';
+import { useAuthStore } from './useAuthStore';
 // import { generateWeeklyPlan } from '../utils/planEngine';
 
 export type AppState = {
@@ -53,6 +54,7 @@ export type AppState = {
   createProfile: () => void;
   loadUserData: (userId: string) => Promise<void>;
   saveUserData: (userId: string) => Promise<void>;
+  savePlanAfterSignup: (userId: string, plan: any, profile: any, ageGroup: any) => Promise<void>;
   // Rest days and workout scheduling actions
   setRestDays: (restDays: number[]) => void;
   addMissedWorkout: (date: string) => void;
@@ -89,13 +91,55 @@ export const useAppStore = create<AppState>()(
       restDays: [], // Default: no rest days
       missedWorkouts: [],
       workoutSchedule: {},
-      setProfile: (profile) => {
+      setProfile: async (profile) => {
         set({ profile });
+        // Save profile to Firebase if user is logged in
+        const { user } = useAuthStore.getState();
+        if (user?.uid) {
+          try {
+            const userRef = doc(db, 'users', user.uid);
+            await updateDoc(userRef, {
+              profile: profile,
+              updatedAt: new Date().toISOString()
+            });
+            console.log('✅ Profile saved to Firebase');
+          } catch (error) {
+            console.error('Error saving profile to Firebase:', error);
+          }
+        }
         // const plan = generateWeeklyPlan(profile);
         // set({ plan });
       },
-      setTrainingPlan: (plan) => {
+      setTrainingPlan: async (plan) => {
         set({ trainingPlan: plan });
+        
+        // Update rest days based on the plan's weekly schedule
+        if (plan && plan.weeklySchedule) {
+          const restDays: number[] = [];
+          plan.weeklySchedule.forEach((day: any, index: number) => {
+            if (day.type === 'rest') {
+              restDays.push(index);
+            }
+          });
+          set({ restDays });
+          console.log('✅ Rest days updated based on plan:', restDays);
+          console.log('✅ Weekly schedule:', plan.weeklySchedule.map((d: any, i: number) => `${i}: ${d.type}`));
+        }
+        
+        // Save training plan to Firebase if user is logged in
+        const { user } = useAuthStore.getState();
+        if (user?.uid) {
+          try {
+            const userRef = doc(db, 'users', user.uid);
+            await updateDoc(userRef, {
+              trainingPlan: plan,
+              updatedAt: new Date().toISOString()
+            });
+            console.log('✅ Training plan saved to Firebase');
+          } catch (error) {
+            console.error('Error saving training plan to Firebase:', error);
+          }
+        }
       },
       regeneratePlan: () => {
         const profile = get().profile;
@@ -131,19 +175,98 @@ export const useAppStore = create<AppState>()(
         }
         set({ workoutLogs, streak, xp, achievements });
       },
-      purchasePremium: () => set({ isPremium: true }),
+      purchasePremium: async () => {
+        set({ isPremium: true });
+        // Save premium status to Firebase if user is logged in
+        const { user } = useAuthStore.getState();
+        if (user?.uid) {
+          try {
+            const userRef = doc(db, 'users', user.uid);
+            await updateDoc(userRef, {
+              isPremium: true,
+              updatedAt: new Date().toISOString()
+            });
+            console.log('✅ Premium status saved to Firebase');
+          } catch (error) {
+            console.error('Error saving premium status to Firebase:', error);
+          }
+        }
+      },
       useFreeWorkout: () => set({ freeWorkoutUsed: true }),
-      setNotificationsEnabled: (enabled) => set({ notificationsEnabled: enabled }),
-      setNotificationTime: (hour, minute) => set({ notificationHour: hour, notificationMinute: minute }),
-      setMarketingOptIn: (optIn) => set({ marketingOptIn: optIn }),
-      setAgeGroup: (age) => {
+      setNotificationsEnabled: async (enabled) => {
+        set({ notificationsEnabled: enabled });
+        // Save notification settings to Firebase if user is logged in
+        const { user } = useAuthStore.getState();
+        if (user?.uid) {
+          try {
+            const userRef = doc(db, 'users', user.uid);
+            await updateDoc(userRef, {
+              notificationsEnabled: enabled,
+              updatedAt: new Date().toISOString()
+            });
+            console.log('✅ Notification settings saved to Firebase');
+          } catch (error) {
+            console.error('Error saving notification settings to Firebase:', error);
+          }
+        }
+      },
+      setNotificationTime: async (hour, minute) => {
+        set({ notificationHour: hour, notificationMinute: minute });
+        // Save notification time to Firebase if user is logged in
+        const { user } = useAuthStore.getState();
+        if (user?.uid) {
+          try {
+            const userRef = doc(db, 'users', user.uid);
+            await updateDoc(userRef, {
+              notificationHour: hour,
+              notificationMinute: minute,
+              updatedAt: new Date().toISOString()
+            });
+            console.log('✅ Notification time saved to Firebase');
+          } catch (error) {
+            console.error('Error saving notification time to Firebase:', error);
+          }
+        }
+      },
+      setMarketingOptIn: async (optIn) => {
+        set({ marketingOptIn: optIn });
+        // Save marketing opt-in to Firebase if user is logged in
+        const { user } = useAuthStore.getState();
+        if (user?.uid) {
+          try {
+            const userRef = doc(db, 'users', user.uid);
+            await updateDoc(userRef, {
+              marketingOptIn: optIn,
+              updatedAt: new Date().toISOString()
+            });
+            console.log('✅ Marketing opt-in saved to Firebase');
+          } catch (error) {
+            console.error('Error saving marketing opt-in to Firebase:', error);
+          }
+        }
+      },
+      setAgeGroup: async (age) => {
         set({ ageGroup: age });
         const currentProfile = get().profile;
         if (currentProfile) {
           set({ profile: { ...currentProfile, ageGroup: age } });
         }
+        // Save ageGroup to Firebase if user is logged in
+        const { user } = useAuthStore.getState();
+        if (user?.uid) {
+          try {
+            const userRef = doc(db, 'users', user.uid);
+            await updateDoc(userRef, {
+              ageGroup: age,
+              updatedAt: new Date().toISOString()
+            });
+            console.log('✅ AgeGroup saved to Firebase');
+          } catch (error) {
+            console.error('Error saving ageGroup to Firebase:', error);
+          }
+        }
       },
-      setPosition: (position) => {
+      setPosition: async (position) => {
         const currentProfile = get().profile;
         if (currentProfile) {
           set({ profile: { ...currentProfile, position: position as any } });
@@ -162,8 +285,22 @@ export const useAppStore = create<AppState>()(
           };
           set({ profile: newProfile });
         }
+        // Save position to Firebase if user is logged in
+        const { user } = useAuthStore.getState();
+        if (user?.uid) {
+          try {
+            const userRef = doc(db, 'users', user.uid);
+            await updateDoc(userRef, {
+              position: position,
+              updatedAt: new Date().toISOString()
+            });
+            console.log('✅ Position saved to Firebase');
+          } catch (error) {
+            console.error('Error saving position to Firebase:', error);
+          }
+        }
       },
-      setGoal: (goal) => {
+      setGoal: async (goal) => {
         const currentProfile = get().profile;
         if (currentProfile) {
           set({ profile: { ...currentProfile, goal: goal as any } });
@@ -182,8 +319,25 @@ export const useAppStore = create<AppState>()(
           };
           set({ profile: newProfile });
         }
+        // Save goal to Firebase if user is logged in
+        const { user } = useAuthStore.getState();
+        if (user?.uid) {
+          try {
+            const userRef = doc(db, 'users', user.uid);
+            const stateProfile = get().profile;
+            await updateDoc(userRef, {
+              goal: goal,
+              // keep nested profile in sync so loaders relying on profile don't revert
+              profile: stateProfile ? { ...stateProfile, goal } : { goal },
+              updatedAt: new Date().toISOString()
+            });
+            console.log('✅ Goal saved to Firebase');
+          } catch (error) {
+            console.error('Error saving goal to Firebase:', error);
+          }
+        }
       },
-      setHeightRange: (heightRange) => {
+      setHeightRange: async (heightRange) => {
         const currentProfile = get().profile;
         if (currentProfile) {
           set({ profile: { ...currentProfile, heightRange: heightRange as any } });
@@ -202,43 +356,160 @@ export const useAppStore = create<AppState>()(
           };
           set({ profile: newProfile });
         }
+        // Save heightRange to Firebase if user is logged in
+        const { user } = useAuthStore.getState();
+        if (user?.uid) {
+          try {
+            const userRef = doc(db, 'users', user.uid);
+            await updateDoc(userRef, {
+              heightRange: heightRange,
+              updatedAt: new Date().toISOString()
+            });
+            console.log('✅ HeightRange saved to Firebase');
+          } catch (error) {
+            console.error('Error saving heightRange to Firebase:', error);
+          }
+        }
       },
-      setGender: (gender) => {
+      setGender: async (gender) => {
         // Gender is not stored in Profile type, so we'll just log it for now
         console.log('Gender set to:', gender);
+        // Save gender to Firebase if user is logged in
+        const { user } = useAuthStore.getState();
+        if (user?.uid) {
+          try {
+            const userRef = doc(db, 'users', user.uid);
+            await updateDoc(userRef, {
+              gender: gender,
+              updatedAt: new Date().toISOString()
+            });
+            console.log('✅ Gender saved to Firebase');
+          } catch (error) {
+            console.error('Error saving gender to Firebase:', error);
+          }
+        }
       },
-      setCommitmentPerWeek: (commitment) => {
+      setCommitmentPerWeek: async (commitment) => {
         const state = get();
         if (state.profile) {
           const newProfile = { ...state.profile, commitmentPerWeek: commitment as any };
           set({ profile: newProfile });
         }
+        // Save commitmentPerWeek to Firebase if user is logged in
+        const { user } = useAuthStore.getState();
+        if (user?.uid) {
+          try {
+            const userRef = doc(db, 'users', user.uid);
+            await updateDoc(userRef, {
+              commitmentPerWeek: commitment,
+              updatedAt: new Date().toISOString()
+            });
+            console.log('✅ CommitmentPerWeek saved to Firebase');
+          } catch (error) {
+            console.error('Error saving commitmentPerWeek to Firebase:', error);
+          }
+        }
       },
-      setPainPoint: (painPoint) => {
+      setPainPoint: async (painPoint) => {
         const state = get();
         if (state.profile) {
           const newProfile = { ...state.profile, painPoint: painPoint as any };
           set({ profile: newProfile });
         }
+        // Save painPoint to Firebase if user is logged in
+        const { user } = useAuthStore.getState();
+        if (user?.uid) {
+          try {
+            const userRef = doc(db, 'users', user.uid);
+            await updateDoc(userRef, {
+              painPoint: painPoint,
+              updatedAt: new Date().toISOString()
+            });
+            console.log('✅ PainPoint saved to Firebase');
+          } catch (error) {
+            console.error('Error saving painPoint to Firebase:', error);
+          }
+        }
       },
-      setUserName: (name) => {
+      setUserName: async (name) => {
         set({ userName: name });
+        // Save user name to Firebase if user is logged in
+        const { user } = useAuthStore.getState();
+        if (user?.uid) {
+          try {
+            const userRef = doc(db, 'users', user.uid);
+            await updateDoc(userRef, {
+              userName: name,
+              updatedAt: new Date().toISOString()
+            });
+            console.log('✅ User name saved to Firebase');
+          } catch (error) {
+            console.error('Error saving user name to Firebase:', error);
+          }
+        }
       },
-      setUserImage: (image) => {
+      setUserImage: async (image) => {
         set({ userImage: image });
+        // Save user image to Firebase if user is logged in
+        const { user } = useAuthStore.getState();
+        if (user?.uid) {
+          try {
+            const userRef = doc(db, 'users', user.uid);
+            await updateDoc(userRef, {
+              userImage: image,
+              updatedAt: new Date().toISOString()
+            });
+            console.log('✅ User image saved to Firebase');
+          } catch (error) {
+            console.error('Error saving user image to Firebase:', error);
+          }
+        }
       },
       loadUserData: async (userId: string) => {
         try {
+          console.log('🔥 useAppStore: Loading user data for userId:', userId);
           const userRef = doc(db, 'users', userId);
-          const userSnap = await getDoc(userRef);
+          
+          // Add timeout to Firebase operations
+          const timeoutPromise = new Promise((_, reject) => 
+            setTimeout(() => reject(new Error('Firebase operation timeout')), 10000)
+          );
+          
+          const userSnap = await Promise.race([
+            getDoc(userRef),
+            timeoutPromise
+          ]) as any;
           
           if (userSnap.exists()) {
             const userData = userSnap.data();
+            console.log('🔥 useAppStore: User document exists, loading data...');
             set({
               userName: userData.userName || 'Your name',
-              userImage: userData.userImage || null
+              userImage: userData.userImage || null,
+              profile: userData.profile || null,
+              ageGroup: userData.ageGroup || null,
+              trainingPlan: userData.trainingPlan || null,
+              isPremium: userData.isPremium || false,
+              restDays: userData.restDays || [],
+              missedWorkouts: userData.missedWorkouts || [],
+              workoutSchedule: userData.workoutSchedule || {},
+              notificationsEnabled: userData.notificationsEnabled || false,
+              notificationHour: userData.notificationHour || 18,
+              notificationMinute: userData.notificationMinute || 0,
+              marketingOptIn: userData.marketingOptIn || false
+            });
+            console.log('🔥 useAppStore: User data loaded from Firebase:', { 
+              userName: userData.userName, 
+              hasProfile: !!userData.profile,
+              profileGoal: userData.profile?.goal,
+              ageGroup: userData.ageGroup,
+              isPremium: userData.isPremium,
+              hasTrainingPlan: !!userData.trainingPlan,
+              restDaysCount: userData.restDays?.length || 0,
+              missedWorkoutsCount: userData.missedWorkouts?.length || 0
             });
           } else {
+            console.log('🔥 useAppStore: User document does not exist, creating new user...');
             // Create default user data for new users
             await setDoc(userRef, {
               userName: 'Your name',
@@ -247,15 +518,44 @@ export const useAppStore = create<AppState>()(
             });
             set({
               userName: 'Your name',
-              userImage: null
+              userImage: null,
+              profile: null,
+              ageGroup: null,
+              trainingPlan: null,
+              isPremium: false,
+              restDays: [],
+              missedWorkouts: [],
+              workoutSchedule: {},
+              notificationsEnabled: false,
+              notificationHour: 18,
+              notificationMinute: 0,
+              marketingOptIn: false
             });
+            console.log('🔥 useAppStore: New user document created in Firebase');
           }
-        } catch (error) {
-          console.error('Error loading user data:', error);
+        } catch (error: any) {
+          console.error('🔥 useAppStore: Error loading user data:', error);
+          
+          // Check if it's an offline error
+          if (error.code === 'unavailable' || error.message?.includes('offline')) {
+            console.log('🔥 useAppStore: Firebase offline, using cached/default values');
+          }
+          
           // Set defaults on error
           set({
             userName: 'Your name',
-            userImage: null
+            userImage: null,
+            profile: null,
+            ageGroup: null,
+            trainingPlan: null,
+            isPremium: false,
+            restDays: [],
+            missedWorkouts: [],
+            workoutSchedule: {},
+            notificationsEnabled: false,
+            notificationHour: 18,
+            notificationMinute: 0,
+            marketingOptIn: false
           });
         }
       },
@@ -272,6 +572,30 @@ export const useAppStore = create<AppState>()(
           console.error('Error saving user data:', error);
         }
       },
+      savePlanAfterSignup: async (userId: string, plan: any, profile: any, ageGroup: any) => {
+        try {
+          console.log('🎯 Saving plan after signup for user:', userId);
+          const userRef = doc(db, 'users', userId);
+          await setDoc(userRef, {
+            trainingPlan: plan,
+            profile: profile,
+            ageGroup: ageGroup,
+            isPremium: false,
+            restDays: [],
+            missedWorkouts: [],
+            workoutSchedule: {},
+            notificationsEnabled: false,
+            notificationHour: 18,
+            notificationMinute: 0,
+            marketingOptIn: false,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString()
+          }, { merge: true });
+          console.log('🎯 Plan saved after signup successfully');
+        } catch (error) {
+          console.error('🎯 Error saving plan after signup:', error);
+        }
+      },
       createProfile: () => {
         const newProfile: Profile = {
           ageRange: '13-16' as any,
@@ -286,22 +610,80 @@ export const useAppStore = create<AppState>()(
         };
         set({ profile: newProfile });
       },
-      setRestDays: (restDays) => set({ restDays }),
-      addMissedWorkout: (date) => {
+      setRestDays: async (restDays) => {
+        set({ restDays });
+        // Save rest days to Firebase if user is logged in
+        const { user } = useAuthStore.getState();
+        if (user?.uid) {
+          try {
+            const userRef = doc(db, 'users', user.uid);
+            await updateDoc(userRef, {
+              restDays: restDays,
+              updatedAt: new Date().toISOString()
+            });
+            console.log('✅ Rest days saved to Firebase');
+          } catch (error) {
+            console.error('Error saving rest days to Firebase:', error);
+          }
+        }
+      },
+      addMissedWorkout: async (date) => {
         const missedWorkouts = [...get().missedWorkouts];
         if (!missedWorkouts.includes(date)) {
           missedWorkouts.push(date);
           set({ missedWorkouts });
+          // Save missed workouts to Firebase if user is logged in
+          const { user } = useAuthStore.getState();
+          if (user?.uid) {
+            try {
+              const userRef = doc(db, 'users', user.uid);
+              await updateDoc(userRef, {
+                missedWorkouts: missedWorkouts,
+                updatedAt: new Date().toISOString()
+              });
+              console.log('✅ Missed workouts saved to Firebase');
+            } catch (error) {
+              console.error('Error saving missed workouts to Firebase:', error);
+            }
+          }
         }
       },
-      removeMissedWorkout: (date) => {
+      removeMissedWorkout: async (date) => {
         const missedWorkouts = get().missedWorkouts.filter(d => d !== date);
         set({ missedWorkouts });
+        // Save missed workouts to Firebase if user is logged in
+        const { user } = useAuthStore.getState();
+        if (user?.uid) {
+          try {
+            const userRef = doc(db, 'users', user.uid);
+            await updateDoc(userRef, {
+              missedWorkouts: missedWorkouts,
+              updatedAt: new Date().toISOString()
+            });
+            console.log('✅ Missed workouts updated in Firebase');
+          } catch (error) {
+            console.error('Error updating missed workouts in Firebase:', error);
+          }
+        }
       },
-      updateWorkoutSchedule: (date, status) => {
+      updateWorkoutSchedule: async (date, status) => {
         const workoutSchedule = { ...get().workoutSchedule };
         workoutSchedule[date] = status;
         set({ workoutSchedule });
+        // Save workout schedule to Firebase if user is logged in
+        const { user } = useAuthStore.getState();
+        if (user?.uid) {
+          try {
+            const userRef = doc(db, 'users', user.uid);
+            await updateDoc(userRef, {
+              workoutSchedule: workoutSchedule,
+              updatedAt: new Date().toISOString()
+            });
+            console.log('✅ Workout schedule saved to Firebase');
+          } catch (error) {
+            console.error('Error saving workout schedule to Firebase:', error);
+          }
+        }
       },
       getWorkoutStatus: (date) => {
         const state = get();
@@ -390,7 +772,28 @@ export const useAppStore = create<AppState>()(
           return diffDays <= 7;
         });
       },
-      reset: () => set({ profile: null, plan: null, trainingPlan: null, workoutLogs: [], streak: 0, xp: 0, achievements: [], isPremium: false, freeWorkoutUsed: false, notificationsEnabled: true, notificationHour: 18, notificationMinute: 0, marketingOptIn: false, ageGroup: null, restDays: [], missedWorkouts: [], workoutSchedule: {} }),
+      reset: () => set({ 
+        profile: null, 
+        plan: null, 
+        trainingPlan: null, 
+        workoutLogs: [], 
+        streak: 0, 
+        xp: 0, 
+        achievements: [], 
+        isPremium: false, 
+        freeWorkoutUsed: false, 
+        notificationsEnabled: true, 
+        notificationHour: 18, 
+        notificationMinute: 0, 
+        marketingOptIn: false, 
+        ageGroup: null, 
+        // Ensure per-user identity visuals reset on logout/switch
+        userName: 'Your name', 
+        userImage: null, 
+        restDays: [], 
+        missedWorkouts: [], 
+        workoutSchedule: {} 
+      }),
     }),
     {
       name: 'court-ai-app',

@@ -126,7 +126,8 @@ export default function RestDays() {
     
     // Get the user's training plan to provide personalized recommendations
     const { generatePersonalizedPlan } = require('../utils/planEngine');
-    const trainingPlan = generatePersonalizedPlan(useAppStore.getState().profile);
+    const userProfile = useAppStore.getState().profile;
+    const trainingPlan = userProfile ? generatePersonalizedPlan(userProfile) : null;
     
     if (trainingPlan && trainingPlan.weeklySchedule) {
       const planWorkoutDays = trainingPlan.weeklySchedule.filter((day: any) => day.type === 'workout').length;

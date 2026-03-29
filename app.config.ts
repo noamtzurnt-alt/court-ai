@@ -4,7 +4,7 @@ export default {
 	expo: {
 		name: 'court-ai',
 		slug: 'court-ai',
-		version: '1.0.0',
+		version: '1.0.4',
 		orientation: 'portrait',
 		icon: './assets/app logo.png',
 		userInterfaceStyle: 'light',
@@ -39,7 +39,7 @@ export default {
 			predictiveBackGestureEnabled: false,
 			package: 'com.noamtzur.courtai',
 			googleServicesFile: './google-services.json',
-			versionCode: 4,
+			versionCode: 8,
 			// Ensure Android splash uses same asset
 			splash: {
 				image: './assets/app logo.png',

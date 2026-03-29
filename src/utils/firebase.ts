@@ -1,7 +1,7 @@
 import { initializeApp, getApps } from 'firebase/app';
 // @ts-ignore getReactNativePersistence is available in RN bundle for Firebase v10+
 import { initializeAuth, getReactNativePersistence, getAuth, Auth } from 'firebase/auth';
-import { getFirestore } from 'firebase/firestore';
+import { getFirestore, enableNetwork, disableNetwork, connectFirestoreEmulator } from 'firebase/firestore';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 
@@ -47,4 +47,28 @@ try {
 }
 
 export { firebaseAuth };
-export const db = getFirestore(firebaseApp); 
+export const db = getFirestore(firebaseApp);
+
+// Enable offline persistence and retry logic
+if (__DEV__) {
+  // Enable offline persistence
+  enableNetwork(db).catch((error) => {
+    console.warn('Firebase network enable failed:', error);
+  });
+  
+  // Add connection monitoring
+  const monitorConnection = () => {
+    enableNetwork(db)
+      .then(() => {
+        console.log('✅ Firebase connected');
+      })
+      .catch((error) => {
+        console.warn('❌ Firebase connection failed:', error);
+        // Retry after 5 seconds
+        setTimeout(monitorConnection, 5000);
+      });
+  };
+  
+  // Start monitoring
+  monitorConnection();
+} 

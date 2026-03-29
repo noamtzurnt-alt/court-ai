@@ -131,20 +131,23 @@ export default function ExerciseDetail() {
           borderWidth: 2,
           borderColor: colors.accent
         }}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-            <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '800', fontSize: 20 }}>
+          <View style={{ marginBottom: 16 }}>
+            <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '800', fontSize: 20, marginBottom: 12 }}>
               {exercise.title}
             </Text>
-            <View style={{
-              backgroundColor: exercise.difficulty === 'Beginner' ? '#10B981' : 
-                             exercise.difficulty === 'Intermediate' ? '#F59E0B' : '#EF4444',
-              borderRadius: 12,
-              paddingHorizontal: 12,
-              paddingVertical: 6
-            }}>
-              <Text allowFontScaling={false} style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700' }}>
-                {exercise.difficulty}
-              </Text>
+            <View style={{ alignSelf: 'flex-start' }}>
+              <View style={{
+                backgroundColor: exercise.difficulty === 'Beginner' ? '#10B981' : 
+                               exercise.difficulty === 'Intermediate' ? '#F59E0B' : 
+                               exercise.difficulty === 'Advanced' ? '#EF4444' : '#F59E0B',
+                borderRadius: 12,
+                paddingHorizontal: 12,
+                paddingVertical: 6
+              }}>
+                <Text allowFontScaling={false} style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700' }}>
+                  {exercise.difficulty}
+                </Text>
+              </View>
             </View>
           </View>
           

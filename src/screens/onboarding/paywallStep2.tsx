@@ -60,18 +60,10 @@ export default function PaywallStep2() {
         // Initialize notification service first
         await notificationService.initialize();
         
-        // Request permissions
+        // Request permissions (no scheduling here – only later after yearly purchase)
         const status = await notificationService.requestPermissions();
         setResponded(true);
         console.log('Notification permission:', status);
-        
-        // If permissions granted, schedule trial reminder (no immediate notification)
-        if (status) {
-          // Schedule trial reminder (24 hours before trial ends)
-          const trialStartDate = new Date(); // Trial starts now
-          await notificationService.scheduleTrialReminder(trialStartDate);
-          console.log('Trial reminder scheduled for 24 hours before end');
-        }
       } catch (error) {
         console.error('Notification setup error:', error);
         setResponded(true);

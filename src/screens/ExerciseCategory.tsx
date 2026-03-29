@@ -5,6 +5,7 @@ import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/nativ
 import { useDarkModeStore } from '../store/useDarkModeStore';
 import LogoHeader from '../components/LogoHeader';
 import { getExercisesForCategory, getExerciseVideoPath, getExerciseThumbnailPath } from '../utils/videoConfig';
+import { Image as ExpoImage } from 'expo-image';
 
 const { width } = Dimensions.get('window');
 
@@ -96,7 +97,8 @@ export default function ExerciseCategory() {
   );
 
   const SettingsIcon = ({ size = 20, color = colors.accent }) => (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    // Slightly taller viewBox so השיניים של הגלגל לא נחתכות בקצה
+    <Svg width={size} height={size} viewBox="0 -2 24 28" fill="none">
       <Circle cx="12" cy="12" r="3" stroke={color} strokeWidth="2"/>
       <Path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" stroke={color} strokeWidth="2"/>
     </Svg>
@@ -132,7 +134,56 @@ export default function ExerciseCategory() {
     />
   );
 
-  const ExerciseCard = ({ exercise }: { exercise: any }) => (
+  const buildThumbUri = (exercise: any) => {
+      const path = exercise?.thumbnailPath || exercise?.thumbnail;
+      if (!path) return null;
+      if (typeof path === 'string' && (path.startsWith('http://') || path.startsWith('https://'))) return path;
+      // Derive base from video URL if available
+      const v: string = exercise?.videoPath || '';
+      const split = v.split('/videos/');
+      const base = split.length > 1 ? split[0] : 'https://pub-c25e1e01af3142cc8f1185f80697e357.r2.dev';
+      return `${base}/thumbnails/${path}`;
+    };
+
+  // Prefetch thumbnails once per category load for smoother UX
+  useEffect(() => {
+    if (!exercises || exercises.length === 0) return;
+    const thumbUris = exercises
+      .map(ex => buildThumbUri(ex))
+      .filter((u): u is string => !!u);
+    const videoUrls = exercises
+      .map(ex => ex?.videoPath as string | undefined)
+      .filter(
+        (u): u is string =>
+          !!u && (u.startsWith('http://') || u.startsWith('https://'))
+      );
+
+    if (thumbUris.length === 0 && videoUrls.length === 0) return;
+
+    // Best-effort prefetch into disk/memory cache
+    thumbUris.forEach(uri => {
+      try {
+        // expo-image supports prefetch(uri) to warm cache
+        (ExpoImage as any).prefetch?.(uri);
+      } catch {}
+    });
+
+    // Light-touch video prefetch: warm up HTTP cache for first bytes of each video
+    // so that first play per session ירגיש פחות "קר".
+    videoUrls.forEach(url => {
+      try {
+        fetch(url, {
+          method: 'GET',
+          // small range so we לא מורידים את כל הווידאו ברקע
+          headers: { Range: 'bytes=0-2047' },
+        }).catch(() => {});
+      } catch {}
+    });
+  }, [exercises]);
+
+  const ExerciseCard = ({ exercise }: { exercise: any }) => {
+    const thumbUri = buildThumbUri(exercise);
+    return (
     <TouchableOpacity
       onPress={() => {
         navigation.navigate('ExerciseDetail', { exerciseData: exercise });
@@ -156,24 +207,38 @@ export default function ExerciseCategory() {
         backgroundColor: colors.border,
         borderTopLeftRadius: 14,
         borderTopRightRadius: 14,
+        overflow: 'hidden',
         justifyContent: 'center',
         alignItems: 'center',
         position: 'relative'
       }}>
+        {thumbUri ? (
+          <ExpoImage
+            source={{ uri: thumbUri }}
+            style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0 }}
+            contentFit="cover"
+            cachePolicy="disk"
+            transition={200}
+          />
+        ) : (
+          <ExpoImage
+            source={require('../../assets/icon.png')}
+            style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, opacity: 0.9 }}
+            contentFit="cover"
+            cachePolicy="memory-disk"
+            transition={200}
+          />
+        )}
+        {/* Center play glyph */}
         <View style={{
-          width: 60,
-          height: 60,
-          borderRadius: 30,
-          backgroundColor: colors.accent,
+          width: 56,
+          height: 56,
+          borderRadius: 28,
+          backgroundColor: 'rgba(0,0,0,0.45)',
           justifyContent: 'center',
-          alignItems: 'center',
-          shadowColor: colors.accent,
-          shadowOffset: { width: 0, height: 4 },
-          shadowOpacity: 0.3,
-          shadowRadius: 8,
-          elevation: 4
+          alignItems: 'center'
         }}>
-          <PlayIcon size={24} color={colors.accent} />
+          <PlayIcon size={18} color={'#FFFFFF'} />
         </View>
         
         {/* Duration Badge */}
@@ -197,20 +262,23 @@ export default function ExerciseCategory() {
 
       {/* Exercise Info */}
       <View style={{ padding: 16 }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8 }}>
-          <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '800', fontSize: 18, flex: 1 }}>
+        <View style={{ marginBottom: 8 }}>
+          <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '800', fontSize: 18, marginBottom: 8 }}>
             {exercise.title}
           </Text>
-          <View style={{
-            backgroundColor: exercise.difficulty === 'Beginner' ? '#10B981' : 
-                           exercise.difficulty === 'Intermediate' ? '#F59E0B' : '#EF4444',
-            borderRadius: 8,
-            paddingHorizontal: 8,
-            paddingVertical: 4
-          }}>
-            <Text allowFontScaling={false} style={{ color: '#FFFFFF', fontSize: 10, fontWeight: '700' }}>
-              {exercise.difficulty}
-            </Text>
+          <View style={{ alignSelf: 'flex-start' }}>
+            <View style={{
+              backgroundColor: exercise.difficulty === 'Beginner' ? '#10B981' : 
+                             exercise.difficulty === 'Intermediate' ? '#F59E0B' : 
+                             exercise.difficulty === 'Advanced' ? '#EF4444' : '#F59E0B',
+              borderRadius: 8,
+              paddingHorizontal: 10,
+              paddingVertical: 5
+            }}>
+              <Text allowFontScaling={false} style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '700' }}>
+                {exercise.difficulty}
+              </Text>
+            </View>
           </View>
         </View>
         
@@ -231,32 +299,33 @@ export default function ExerciseCategory() {
         </View>
       </View>
     </TouchableOpacity>
-  );
+    );
+  };
 
   const BottomNavigation = () => (
-    <View style={{ backgroundColor: colors.cardBackground, paddingHorizontal: 24, paddingVertical: 16, borderTopWidth: 1, borderTopColor: colors.border }}>
+    <View style={{ backgroundColor: colors.cardBackground, paddingHorizontal: 16, paddingVertical: 12, borderTopWidth: 1, borderTopColor: colors.border }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-        <TouchableOpacity onPress={() => navigation.navigate('Home')} style={{ alignItems: 'center', flex: 1 }}>
+        <TouchableOpacity onPress={() => navigation.navigate('Home')} style={{ alignItems: 'center', width: 70 }}>
           <HomeIcon size={20} color={colors.secondaryText} />
           <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 12 }}>Home</Text>
         </TouchableOpacity>
-        
-        <TouchableOpacity onPress={() => navigation.navigate('Progress')} style={{ alignItems: 'center', flex: 1 }}>
+
+        <TouchableOpacity onPress={() => navigation.navigate('Progress')} style={{ alignItems: 'center', width: 70 }}>
           <ChartIcon size={20} color={colors.secondaryText} />
           <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 12 }}>Progress</Text>
         </TouchableOpacity>
-        
-        <TouchableOpacity onPress={() => navigation.navigate('YourPlan')} style={{ alignItems: 'center', flex: 1 }}>
+
+        <TouchableOpacity onPress={() => navigation.navigate('YourPlan')} style={{ alignItems: 'center', width: 70 }}>
           <PlanIcon size={20} color={colors.secondaryText} />
           <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 12 }}>Your Plan</Text>
         </TouchableOpacity>
-        
-        <TouchableOpacity onPress={() => navigation.navigate('Settings')} style={{ alignItems: 'center', flex: 1 }}>
+
+        <TouchableOpacity onPress={() => navigation.navigate('Settings')} style={{ alignItems: 'center', width: 70 }}>
           <SettingsIcon size={20} color={colors.secondaryText} />
           <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 12 }}>Settings</Text>
         </TouchableOpacity>
-        
-        <TouchableOpacity style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center', marginLeft: 16 }}>
+
+        <TouchableOpacity style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center', marginLeft: 8 }}>
           <Text allowFontScaling={false} style={{ color: '#1A1A1A', fontSize: 20, fontWeight: '600' }}>+</Text>
         </TouchableOpacity>
       </View>

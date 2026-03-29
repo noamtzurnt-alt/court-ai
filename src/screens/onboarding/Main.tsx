@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { View, StatusBar, Text, TouchableOpacity, SafeAreaView, Animated } from 'react-native';
+import { View, StatusBar, Text, TouchableOpacity, Animated } from 'react-native';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import * as Haptics from 'expo-haptics';
 import Basketball from './Basketball';
@@ -72,53 +72,6 @@ export default function OnboardingIntro2Screen() {
     <View style={{ flex: 1, backgroundColor: '#1A1A1A' }}>
       <StatusBar barStyle="light-content" />
 
-      <SafeAreaView style={{ position: 'absolute', left: 0, right: 0, top: 0, zIndex: 10 }}>
-        <View style={{ paddingHorizontal: 16, paddingTop: 8, flexDirection: 'row', justifyContent: 'space-between' }}>
-          <TouchableOpacity onPress={() => navigation.navigate('Signup')} activeOpacity={0.8} style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16, backgroundColor: 'rgba(212, 175, 55, 0.1)', borderWidth: 1, borderColor: '#D4AF37' }}>
-            <Text 
-              allowFontScaling={false}
-              style={{ 
-                color: '#D4AF37', 
-                fontWeight: '700', 
-                fontSize: 12,
-                textAlign: 'left'
-              }}
-            >
-              Skip Signup
-            </Text>
-          </TouchableOpacity>
-          
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <TouchableOpacity onPress={() => navigation.navigate('Paywall')} activeOpacity={0.8} style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16, backgroundColor: 'rgba(212, 175, 55, 0.1)', borderWidth: 1, borderColor: '#D4AF37' }}>
-              <Text 
-                allowFontScaling={false}
-                style={{ 
-                  color: '#D4AF37', 
-                  fontWeight: '700', 
-                  fontSize: 12,
-                  textAlign: 'left'
-                }}
-              >
-                Skip
-              </Text>
-            </TouchableOpacity>
-            
-            <TouchableOpacity onPress={() => navigation.navigate('Home')} activeOpacity={0.8} style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16, backgroundColor: 'rgba(212, 175, 55, 0.1)', borderWidth: 1, borderColor: '#D4AF37' }}>
-              <Text 
-                allowFontScaling={false}
-                style={{ 
-                  color: '#D4AF37', 
-                  fontWeight: '700', 
-                  fontSize: 12,
-                  textAlign: 'left'
-                }}
-              >
-                Skip Home
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </SafeAreaView>
 
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', marginTop: 24 }}>
         <Basketball size={220} fillColor="#D4AF37" stripeColor="#1A1A1A" />

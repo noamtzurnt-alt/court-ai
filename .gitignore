@@ -31,7 +31,12 @@ yarn-error.*
 *.pem
 
 # local env files
-.env*.local
+.env*
+!.env.example
+
+# Firebase / Google services (contain API keys)
+google-services.json
+GoogleService-Info.plist
 
 # typescript
 *.tsbuildinfo
@@ -39,9 +44,6 @@ yarn-error.*
 # generated native folders
 /ios
 /android
-
-# local env
-.env
 
 # API repository (separate repo)
 court-ai-api/

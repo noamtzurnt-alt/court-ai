@@ -1,19 +1,33 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, StatusBar, Alert, ActivityIndicator, Animated } from 'react-native';
-import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import { View, Text, TouchableOpacity, ScrollView, StatusBar, Alert, ActivityIndicator, Animated, InteractionManager, Modal } from 'react-native';
+import { useNavigation, useFocusEffect, useRoute } from '@react-navigation/native';
 import { useAppStore } from '../store/useAppStore';
 import { useDarkModeStore } from '../store/useDarkModeStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useTrainingStore } from '../store/useTrainingStore';
+import { firebaseAuth } from '../utils/firebase';
 import { generatePersonalizedPlan, getPlanDescription, UserProfile, TrainingPlan, WeeklyWorkout } from '../utils/planEngine';
 import { db } from '../utils/firebase';
 import { doc, updateDoc } from 'firebase/firestore';
 import LogoHeader from '../components/LogoHeader';
 import Svg, { Path, Circle, Rect, Line } from 'react-native-svg';
 
+// Helper function to format duration (same as Home.tsx)
+const formatDuration = (minutes: number): string => {
+  if (minutes < 60) {
+    return `${minutes}m`;
+  }
+  const hours = Math.floor(minutes / 60);
+  const remainingMinutes = minutes % 60;
+  if (remainingMinutes === 0) {
+    return `${hours}h`;
+  }
+  return `${hours}h ${remainingMinutes}m`;
+};
+
 const YourPlan = () => {
   const navigation = useNavigation<any>();
-  const { profile, ageGroup, isPremium, setGoal, setPosition, setHeightRange, setGender, setCommitmentPerWeek, loadUserData } = useAppStore();
+  const { profile, ageGroup, isPremium, setGoal, setPosition, setHeightRange, setGender, setCommitmentPerWeek, loadUserData, trainingPlan, setTrainingPlan } = useAppStore();
   const { isDarkMode } = useDarkModeStore();
   const { user } = useAuthStore();
   const { userStats } = useTrainingStore();
@@ -23,34 +37,40 @@ const YourPlan = () => {
   const [currentRecommendation, setCurrentRecommendation] = useState<any>(null);
   const [selectedGoal, setSelectedGoal] = useState<any>(null);
   const [modalAnim] = useState(new Animated.Value(0));
-  
+  const route = useRoute<any>();
+  const scrollRef = React.useRef<ScrollView>(null);
   // Animation values
   const fadeAnim = React.useRef(new Animated.Value(0)).current;
   const slideAnim = React.useRef(new Animated.Value(30)).current;
   const [generatedPlan, setGeneratedPlan] = useState<TrainingPlan | null>(null);
 
   useFocusEffect(React.useCallback(() => {
-    console.log('✅ YourPlan');
-    
-    // Load user data from Firebase if user is logged in
-    if (user?.uid) {
-      loadUserData(user.uid);
-    }
-    
-    // Start animations
+    // Start animations only – avoid heavy reloads on focus to prevent loops
     Animated.parallel([
       Animated.timing(fadeAnim, {
         toValue: 1,
-        duration: 800,
+        duration: 300, // Even faster animation
         useNativeDriver: true,
       }),
       Animated.timing(slideAnim, {
         toValue: 0,
-        duration: 800,
+        duration: 300, // Even faster animation
         useNativeDriver: true,
       }),
     ]).start();
-  }, [user?.uid, loadUserData]));
+    
+    // Don't run any heavy operations - let the UI be completely responsive
+    return undefined;
+  }, []));
+
+  // If navigated with openGoalSelector, scroll to bottom where the goal selector resides
+  React.useEffect(() => {
+    if (route?.params?.openGoalSelector) {
+      setTimeout(() => {
+        try { scrollRef.current?.scrollToEnd({ animated: true }); } catch {}
+      }, 300);
+    }
+  }, [route?.params?.openGoalSelector]);
 
   const getThemeColors = () => {
     return {
@@ -74,6 +94,71 @@ const YourPlan = () => {
       <Path d="M12 2v20M2 12h20" stroke="#1A1A1A" strokeWidth="1"/>
     </Svg>
   );
+
+  // Additional small icons (to avoid using keyboard emojis)
+  const ShieldIcon = ({ size = 20, color = colors.accent }) => (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M12 2l9 4v6c0 5.5-3.9 10.7-9 12C6.9 22.7 3 17.5 3 12V6l9-4z" fill={color}/>
+    </Svg>
+  );
+
+  const MuscleIcon = ({ size = 20, color = colors.accent }) => (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M3 14c2 0 3-1 4-3 1-2 2-3 4-3s3 1 4 3 2 3 4 3v3c-2 0-3-1-4-3-1-2-2-3-4-3s-3 1-4 3-2 3-4 3v-3z" fill={color}/>
+    </Svg>
+  );
+
+  const SprintIcon = ({ size = 20, color = colors.accent }) => (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M13 2l-2 4 3 2-2 4 3 2-2 4M3 13h6M1 17h6M5 9h6" stroke={color} strokeWidth="2" strokeLinecap="round"/>
+    </Svg>
+  );
+
+  const TargetIconTiny = ({ size = 20, color = colors.accent }) => (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Circle cx="12" cy="12" r="9" stroke={color} strokeWidth="2"/>
+      <Circle cx="12" cy="12" r="5" stroke={color} strokeWidth="2"/>
+      <Circle cx="12" cy="12" r="1.8" fill={color}/>
+    </Svg>
+  );
+
+  const FireIcon = ({ size = 18, color = '#1A1A1A' }) => (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z" fill={color}/>
+      <Path d="M12 6c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z" fill="#FF6B35"/>
+    </Svg>
+  );
+
+  // Helper: map goal/focus names to SVG icons (no keyboard emojis)
+  const renderIconForKey = (key: string, size = 24, color = '#FFFFFF') => {
+    switch (key) {
+      case 'improve_shooting':
+      case 'Shooting':
+      case 'Finishing':
+      case 'Goal':
+        return <TargetIconTiny size={size} color={color} />;
+      case 'better_layups':
+      case 'Ball Handling':
+      case 'improve_ballHandling':
+      case 'improve_ball_handling':
+      case 'Height':
+        return <BasketballIcon size={size} color={color} />;
+      case 'develop_stepback':
+      case 'Athleticism':
+        return <SprintIcon size={size} color={color} />;
+      case 'improve_defense':
+      case 'Defense':
+      case 'Position':
+        return <ShieldIcon size={size} color={color} />;
+      case 'become_more_athletic':
+      case 'more_athletic':
+        return <MuscleIcon size={size} color={color} />;
+      case 'Age':
+        return <ClockIcon size={size} color={color} />;
+      default:
+        return <TargetIconTiny size={size} color={color} />;
+    }
+  };
 
   const TargetIconSmall = ({ size = 12, color = colors.accent }) => (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
@@ -100,9 +185,11 @@ const YourPlan = () => {
 
   const PlanIcon = ({ size = 20, color = colors.accent }) => (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <Path d="M9 11H5a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2h-4" stroke={color} strokeWidth="2"/>
-      <Path d="M9 7l3-3 3 3" stroke={color} strokeWidth="2"/>
-      <Path d="M12 4v8" stroke={color} strokeWidth="2"/>
+      <Path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" stroke={color} strokeWidth="2"/>
+      <Path d="M14 2v6h6" stroke={color} strokeWidth="2"/>
+      <Path d="M16 13H8" stroke={color} strokeWidth="2"/>
+      <Path d="M16 17H8" stroke={color} strokeWidth="2"/>
+      <Path d="M10 9H8" stroke={color} strokeWidth="2"/>
     </Svg>
   );
 
@@ -146,6 +233,13 @@ const YourPlan = () => {
     </Svg>
   );
 
+  const ClockIcon = ({ size = 20, color = colors.accent }) => (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Circle cx="12" cy="12" r="9" stroke={color} strokeWidth="2"/>
+      <Path d="M12 7v5l4 2" stroke={color} strokeWidth="2" strokeLinecap="round"/>
+    </Svg>
+  );
+
   const RocketIcon = ({ size = 24, color = '#8B5CF6' }) => (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
       <Path d="M4.5 16.5c-1.5 1.5-1.5 4 0 5.5s4 1.5 5.5 0L12 20l-7.5-3.5z" stroke={color} strokeWidth="2"/>
@@ -163,16 +257,21 @@ const YourPlan = () => {
   );
 
   const PlanOverview = () => {
-    const currentPlan = generatedPlan || (profile ? generatePersonalizedPlan({
-      goal: profile.goal,
-      position: profile.position,
-      commitmentPerWeek: profile.commitmentPerWeek,
-      ageGroup: ageGroup || 'A17_25',
-      heightRange: profile.heightRange,
-      weightRange: profile.weightRange,
-      painPoint: profile.painPoint,
-      obstacle: ''
-    }) : null);
+    let currentPlan = trainingPlan || generatedPlan;
+    
+    // If no plan available, generate one from profile
+    if (!currentPlan && profile) {
+      currentPlan = generatePersonalizedPlan({
+        goal: profile.goal,
+        position: profile.position,
+        commitmentPerWeek: profile.commitmentPerWeek,
+        ageGroup: ageGroup || 'A17_25',
+        heightRange: profile.heightRange,
+        weightRange: profile.weightRange,
+        painPoint: profile.painPoint,
+        obstacle: ''
+      });
+    }
     
     return (
       <Animated.View style={{
@@ -232,15 +331,13 @@ const YourPlan = () => {
                 borderWidth: 2,
                 borderColor: 'rgba(255,255,255,0.3)'
               }}>
-                <Text allowFontScaling={false} style={{ color: '#FFFFFF', fontSize: 18, fontWeight: '800' }}>
-                  {ageGroup === 'U12' ? '12' :
-                   ageGroup === 'A13_16' ? '15' :
-                   ageGroup === 'A17_25' ? '21' :
-                   ageGroup === 'A26_PLUS' ? '30' : '?'}
-                </Text>
+                <TargetIconTiny size={20} color={'#FFFFFF'} />
               </View>
               <Text allowFontScaling={false} style={{ color: '#E0E7FF', fontSize: 12, fontWeight: '600', textAlign: 'center' }}>
-                Age
+                {ageGroup === 'U12' ? 'Age: 12 or younger' :
+                 ageGroup === 'A13_16' ? 'Age: 13–16' :
+                 ageGroup === 'A17_25' ? 'Age: 17–25' :
+                 ageGroup === 'A26_PLUS' ? 'Age: 26 or older' : 'Age'}
               </Text>
             </View>
             
@@ -256,14 +353,12 @@ const YourPlan = () => {
                 borderWidth: 2,
                 borderColor: 'rgba(255,255,255,0.3)'
               }}>
-                <Text allowFontScaling={false} style={{ color: '#FFFFFF', fontSize: 18, fontWeight: '800' }}>
-                  {profile?.commitmentPerWeek === '1-2' ? '2' :
-                   profile?.commitmentPerWeek === '3-4' ? '4' :
-                   profile?.commitmentPerWeek === '5+' ? '6' : '?'}
-                </Text>
+                <SprintIcon size={20} color={'#FFFFFF'} />
               </View>
               <Text allowFontScaling={false} style={{ color: '#E0E7FF', fontSize: 12, fontWeight: '600', textAlign: 'center' }}>
-                Days/Week
+                {profile?.commitmentPerWeek === '1-2' ? '1–2 days/week' :
+                 profile?.commitmentPerWeek === '3-4' ? '3–4 days/week' :
+                 profile?.commitmentPerWeek === '5+' ? '5+ days/week' : 'Days/Week'}
               </Text>
             </View>
             
@@ -279,12 +374,10 @@ const YourPlan = () => {
                 borderWidth: 2,
                 borderColor: 'rgba(255,255,255,0.3)'
               }}>
-                <Text allowFontScaling={false} style={{ color: '#FFFFFF', fontSize: 18, fontWeight: '800' }}>
-                  {currentPlan ? (currentPlan.duration >= 60 ? `${Math.floor(currentPlan.duration / 60)}h` : `${currentPlan.duration}m`) : '90m'}
-                </Text>
+                <ClockIcon size={20} color={'#FFFFFF'} />
               </View>
               <Text allowFontScaling={false} style={{ color: '#E0E7FF', fontSize: 12, fontWeight: '600', textAlign: 'center' }}>
-                Duration
+                {currentPlan ? formatDuration(currentPlan.duration) : 'Duration'}
               </Text>
             </View>
             
@@ -300,12 +393,10 @@ const YourPlan = () => {
                 borderWidth: 2,
                 borderColor: 'rgba(255,255,255,0.3)'
               }}>
-                <Text allowFontScaling={false} style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '800' }}>
-                  {currentPlan ? currentPlan.intensity.charAt(0).toUpperCase() : 'I'}
-                </Text>
+                <MuscleIcon size={20} color={'#FFFFFF'} />
               </View>
               <Text allowFontScaling={false} style={{ color: '#E0E7FF', fontSize: 12, fontWeight: '600', textAlign: 'center' }}>
-                Level
+                Intensity: {currentPlan ? currentPlan.intensity : '—'}
               </Text>
             </View>
           </View>
@@ -315,20 +406,110 @@ const YourPlan = () => {
   };
 
   const VisualPlanOverview = () => {
-    const currentPlan = generatedPlan || (profile ? generatePersonalizedPlan({
-      goal: profile.goal,
-      position: profile.position,
-      commitmentPerWeek: profile.commitmentPerWeek,
-      ageGroup: ageGroup || 'A17_25',
-      heightRange: profile.heightRange,
-      weightRange: profile.weightRange,
-      painPoint: profile.painPoint,
-      obstacle: ''
-    }) : null);
+    // Use the training plan from store first, then fallback to generated plan
+    let currentPlan = trainingPlan || generatedPlan;
     
-    if (!currentPlan) return null;
+    // If no plan available, try to generate one from profile (same as PlanOverview)
+    if (!currentPlan && profile) {
+      currentPlan = generatePersonalizedPlan({
+        goal: profile.goal,
+        position: profile.position,
+        commitmentPerWeek: profile.commitmentPerWeek,
+        ageGroup: ageGroup || 'A17_25',
+        heightRange: profile.heightRange,
+        weightRange: profile.weightRange,
+        painPoint: profile.painPoint,
+        obstacle: ''
+      });
+      // Save the generated plan to state so it persists
+      if (currentPlan) {
+        setGeneratedPlan(currentPlan);
+      }
+    }
     
-    const workoutDays = currentPlan.weeklySchedule.filter((day: any) => day.type === 'workout').length;
+    // Only show error if we still don't have a plan and no profile
+    if (!currentPlan) {
+      return (
+        <Animated.View style={{
+          opacity: fadeAnim,
+          transform: [{ translateY: slideAnim }],
+          backgroundColor: colors.cardBackground,
+          borderRadius: 20,
+          padding: 24,
+          margin: 16,
+          borderWidth: 2,
+          borderColor: '#D4AF37',
+          alignItems: 'center'
+        }}>
+          <Text allowFontScaling={false} style={{ color: colors.text, fontSize: 20, fontWeight: '800', marginBottom: 20, textAlign: 'center' }}>
+            Training Stats
+          </Text>
+          
+          <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 16, textAlign: 'center', marginBottom: 20 }}>
+            Please complete your profile to generate a training plan
+          </Text>
+          
+          <TouchableOpacity
+            onPress={async () => {
+              try {
+                setIsLoading(true);
+                if (firebaseAuth.currentUser) {
+                  await loadUserData(firebaseAuth.currentUser.uid);
+                  // After loading, try to generate plan again
+                  if (profile) {
+                    const newPlan = generatePersonalizedPlan({
+                      goal: profile.goal,
+                      position: profile.position,
+                      commitmentPerWeek: profile.commitmentPerWeek,
+                      ageGroup: ageGroup || 'A17_25',
+                      heightRange: profile.heightRange,
+                      weightRange: profile.weightRange,
+                      painPoint: profile.painPoint,
+                      obstacle: ''
+                    });
+                    if (newPlan) {
+                      setGeneratedPlan(newPlan);
+                    }
+                  }
+                }
+                setIsLoading(false);
+              } catch (error) {
+                console.error('Error refreshing data:', error);
+                setIsLoading(false);
+              }
+            }}
+            style={{
+              backgroundColor: colors.accent,
+              paddingHorizontal: 24,
+              paddingVertical: 12,
+              borderRadius: 12,
+              flexDirection: 'row',
+              alignItems: 'center'
+            }}
+          >
+            <Text allowFontScaling={false} style={{ color: '#1A1A1A', fontSize: 16, fontWeight: '700', marginRight: 8 }}>
+              Refresh
+            </Text>
+            <Svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+              <Path d="M23 4v6h-6" stroke="#1A1A1A" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+              <Path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" stroke="#1A1A1A" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+            </Svg>
+          </TouchableOpacity>
+        </Animated.View>
+      );
+    }
+    
+    // Get workout days from profile commitment, not from generated schedule
+    const getWorkoutDaysFromCommitment = (commitment: string) => {
+      switch (commitment) {
+        case '1-2': return 2;
+        case '3-4': return 4;
+        case '5+': return 6; // 5+ means 5-6 days
+        default: return 4;
+      }
+    };
+    
+    const workoutDays = profile?.commitmentPerWeek ? getWorkoutDaysFromCommitment(profile.commitmentPerWeek) : 4;
     const restDays = 7 - workoutDays;
     
     return (
@@ -347,52 +528,61 @@ const YourPlan = () => {
         </Text>
         
         <View style={{ flexDirection: 'row', justifyContent: 'space-around', marginBottom: 20 }}>
-          <View style={{ alignItems: 'center', width: 80 }}>
-            <View style={{ width: 60, height: 60, borderRadius: 30, backgroundColor: '#3B82F6', alignItems: 'center', justifyContent: 'center', marginBottom: 8, shadowColor: '#3B82F6', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4 }}>
-              <Text allowFontScaling={false} style={{ color: '#FFFFFF', fontSize: 24, fontWeight: '900' }}>{workoutDays}</Text>
+            <View style={{ alignItems: 'center', width: 92 }}>
+              <View style={{ width: 60, height: 60, borderRadius: 30, backgroundColor: '#3B82F6', alignItems: 'center', justifyContent: 'center', marginBottom: 8, shadowColor: '#3B82F6', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4, borderWidth: 2, borderColor: '#2563EB' }}>
+                <SprintIcon size={28} color={'#FFFFFF'} />
+              </View>
+              <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 12, textAlign: 'center' }}>{workoutDays} workout days</Text>
             </View>
-            <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 14, textAlign: 'center' }}>Workout Days</Text>
-          </View>
           
-          <View style={{ alignItems: 'center', width: 80 }}>
-            <View style={{ width: 60, height: 60, borderRadius: 30, backgroundColor: '#F59E0B', alignItems: 'center', justifyContent: 'center', marginBottom: 8, shadowColor: '#F59E0B', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4 }}>
-              <Text allowFontScaling={false} style={{ color: '#FFFFFF', fontSize: 24, fontWeight: '900' }}>{currentPlan.duration}</Text>
+            <View style={{ alignItems: 'center', width: 92 }}>
+              <View style={{ width: 60, height: 60, borderRadius: 30, backgroundColor: '#F59E0B', alignItems: 'center', justifyContent: 'center', marginBottom: 8, shadowColor: '#F59E0B', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4, borderWidth: 2, borderColor: '#D97706' }}>
+                <ClockIcon size={28} color={'#FFFFFF'} />
+              </View>
+              <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 12, textAlign: 'center' }}>{currentPlan ? formatDuration(currentPlan.duration) : 'Duration'}</Text>
             </View>
-            <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 14, textAlign: 'center' }}>Workout Time</Text>
-          </View>
           
-          <View style={{ alignItems: 'center', width: 80 }}>
-            <View style={{ width: 60, height: 60, borderRadius: 30, backgroundColor: '#10B981', alignItems: 'center', justifyContent: 'center', marginBottom: 8, shadowColor: '#10B981', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4 }}>
-              <Text allowFontScaling={false} style={{ color: '#FFFFFF', fontSize: 24, fontWeight: '900' }}>{restDays}</Text>
+            <View style={{ alignItems: 'center', width: 92 }}>
+              <View style={{ width: 60, height: 60, borderRadius: 30, backgroundColor: '#10B981', alignItems: 'center', justifyContent: 'center', marginBottom: 8, shadowColor: '#10B981', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4, borderWidth: 2, borderColor: '#059669' }}>
+                <ShieldIcon size={28} color={'#FFFFFF'} />
+              </View>
+              <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 12, textAlign: 'center' }}>{restDays} rest days</Text>
             </View>
-            <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 14, textAlign: 'center' }}>Workout Days</Text>
-          </View>
         </View>
       </Animated.View>
     );
   };
 
   const TrainingFocus = () => {
-    const currentPlan = generatedPlan || (profile ? generatePersonalizedPlan({
-      goal: profile.goal,
-      position: profile.position,
-      commitmentPerWeek: profile.commitmentPerWeek,
-      ageGroup: ageGroup || 'A17_25',
-      heightRange: profile.heightRange,
-      weightRange: profile.weightRange,
-      painPoint: profile.painPoint,
-      obstacle: ''
-    }) : null);
+    let currentPlan = trainingPlan || generatedPlan;
+    
+    // If no plan available, generate one from profile
+    if (!currentPlan && profile) {
+      currentPlan = generatePersonalizedPlan({
+        goal: profile.goal,
+        position: profile.position,
+        commitmentPerWeek: profile.commitmentPerWeek,
+        ageGroup: ageGroup || 'A17_25',
+        heightRange: profile.heightRange,
+        weightRange: profile.weightRange,
+        painPoint: profile.painPoint,
+        obstacle: ''
+      });
+    }
     
     if (!currentPlan || !profile) return null;
+    
+    // noisy logs removed
     
     const getGoalIcon = (goal: string) => {
       switch (goal) {
         case 'improve_shooting': return '🎯';
         case 'better_layups': return '🏀';
         case 'develop_stepback': return '⚡';
+        case 'improve_ball_handling': return '🤾';
         case 'improve_ballHandling': return '🤾';
         case 'improve_defense': return '🛡️';
+        case 'become_more_athletic': return '💪';
         case 'more_athletic': return '💪';
         default: return '🤾';
       }
@@ -403,18 +593,21 @@ const YourPlan = () => {
         case 'improve_shooting': return 'Improve Shooting';
         case 'better_layups': return 'Better Layups';
         case 'develop_stepback': return 'Develop Stepback';
+        case 'improve_ball_handling': return 'Improve Ball Handling';
         case 'improve_ballHandling': return 'Improve Ball Handling';
         case 'improve_defense': return 'Improve Defense';
+        case 'become_more_athletic': return 'More Athletic';
         case 'more_athletic': return 'More Athletic';
-        default: return 'Improve Ball Handling';
+        default: 
+          console.log('🎯 getGoalTitle - unknown goal, returning default');
+          return 'Improve Ball Handling';
       }
     };
 
     const focus = {
       id: profile.goal,
       title: getGoalTitle(profile.goal),
-      color: '#D4AF37',
-      icon: getGoalIcon(profile.goal)
+      color: '#D4AF37'
     };
 
     const getFocusAreas = () => {
@@ -434,10 +627,10 @@ const YourPlan = () => {
       
       return [
         { name: 'Shooting', progress: Math.round((focusData.shooting / maxValue) * 80) + 20, color: '#D4AF37', icon: '🎯' },
-        { name: 'Ball Handling', progress: Math.round((focusData.ballHandling / maxValue) * 80) + 20, color: '#F59E0B', icon: '🤾' },
-        { name: 'Defense', progress: Math.round((focusData.defense / maxValue) * 80) + 20, color: '#EF4444', icon: '🛡️' },
-        { name: 'Athleticism', progress: Math.round((focusData.athleticism / maxValue) * 80) + 20, color: '#10B981', icon: '💪' },
-        { name: 'Finishing', progress: Math.round(((focusData.finishing || 0) / maxValue) * 80) + 20, color: '#8B5CF6', icon: '🏃' }
+        { name: 'Ball Handling', progress: Math.round((focusData.ballHandling / maxValue) * 80) + 20, color: '#8B5CF6', icon: '🤾' },
+        { name: 'Defense', progress: Math.round((focusData.defense / maxValue) * 80) + 20, color: '#10B981', icon: '🛡️' },
+        { name: 'Athleticism', progress: Math.round((focusData.athleticism / maxValue) * 80) + 20, color: '#06B6D4', icon: '💪' },
+        { name: 'Finishing', progress: Math.round(((focusData.finishing || 0) / maxValue) * 80) + 20, color: '#F59E0B', icon: '🏃' }
       ];
     };
 
@@ -479,8 +672,8 @@ const YourPlan = () => {
           elevation: 6
         }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
-            <Text allowFontScaling={false} style={{ fontSize: 32, marginRight: 12 }}>{focus.icon}</Text>
-            <Text allowFontScaling={false} style={{ color: focus.color, fontSize: 18, fontWeight: '800' }}>
+            {renderIconForKey(profile.goal, 28, focus.color)}
+            <Text allowFontScaling={false} style={{ color: focus.color, fontSize: 18, fontWeight: '800', marginLeft: 10 }}>
               {focus.title}
             </Text>
           </View>
@@ -495,7 +688,9 @@ const YourPlan = () => {
           <View key={index} style={{ marginBottom: 16 }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8, alignItems: 'center' }}>
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Text allowFontScaling={false} style={{ fontSize: 20, marginRight: 8 }}>{area.icon}</Text>
+                <View style={{ marginRight: 8 }}>
+                  {renderIconForKey(area.name, 20, area.color)}
+                </View>
                 <Text allowFontScaling={false} style={{ color: colors.text, fontSize: 16, fontWeight: '600' }}>{area.name}</Text>
               </View>
               <Text allowFontScaling={false} style={{ color: area.color, fontSize: 16, fontWeight: '700' }}>{area.progress}%</Text>
@@ -532,16 +727,21 @@ const YourPlan = () => {
 
 
   const PersonalInsights = () => {
-    const currentPlan = generatedPlan || (profile ? generatePersonalizedPlan({
-      goal: profile.goal,
-      position: profile.position,
-      commitmentPerWeek: profile.commitmentPerWeek,
-      ageGroup: ageGroup || 'A17_25',
-      heightRange: profile.heightRange,
-      weightRange: profile.weightRange,
-      painPoint: profile.painPoint,
-      obstacle: ''
-    }) : null);
+    let currentPlan = trainingPlan || generatedPlan;
+    
+    // If no plan available, generate one from profile
+    if (!currentPlan && profile) {
+      currentPlan = generatePersonalizedPlan({
+        goal: profile.goal,
+        position: profile.position,
+        commitmentPerWeek: profile.commitmentPerWeek,
+        ageGroup: ageGroup || 'A17_25',
+        heightRange: profile.heightRange,
+        weightRange: profile.weightRange,
+        painPoint: profile.painPoint,
+        obstacle: ''
+      });
+    }
     
     if (!currentPlan || !currentPlan.personalInsights) return null;
 
@@ -564,36 +764,39 @@ const YourPlan = () => {
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', marginBottom: 16 }}>
           {/* Height Card */}
           <View style={{ width: '48%', backgroundColor: '#3B82F6', borderRadius: 12, padding: 12, marginBottom: 8, borderWidth: 2, borderColor: '#2563EB', shadowColor: '#3B82F6', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4 }}>
-            <Text allowFontScaling={false} style={{ color: '#FFFFFF', fontSize: 24, textAlign: 'center', marginBottom: 4 }}>🏀</Text>
+            <View style={{ alignItems: 'center', marginBottom: 4 }}>{renderIconForKey('Height', 24, '#FFFFFF')}</View>
             <Text allowFontScaling={false} style={{ color: '#E0E7FF', fontSize: 12, fontWeight: '600', textAlign: 'center', marginBottom: 4 }}>Height</Text>
             <Text allowFontScaling={false} style={{ color: '#FFFFFF', fontSize: 11, textAlign: 'center', lineHeight: 14 }}>{currentPlan.personalInsights.heightComparison}</Text>
           </View>
           
           {/* Age Card */}
           <View style={{ width: '48%', backgroundColor: '#F59E0B', borderRadius: 12, padding: 12, marginBottom: 8, borderWidth: 2, borderColor: '#D97706', shadowColor: '#F59E0B', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4 }}>
-            <Text allowFontScaling={false} style={{ color: '#FFFFFF', fontSize: 24, textAlign: 'center', marginBottom: 4 }}>⚡</Text>
+            <View style={{ alignItems: 'center', marginBottom: 4 }}>{renderIconForKey('Age', 24, '#FFFFFF')}</View>
             <Text allowFontScaling={false} style={{ color: '#FEF3C7', fontSize: 12, fontWeight: '600', textAlign: 'center', marginBottom: 4 }}>Age</Text>
             <Text allowFontScaling={false} style={{ color: '#FFFFFF', fontSize: 11, textAlign: 'center', lineHeight: 14 }}>{currentPlan.personalInsights.ageAdvantage}</Text>
           </View>
           
           {/* Position Card */}
           <View style={{ width: '48%', backgroundColor: '#10B981', borderRadius: 12, padding: 12, marginBottom: 8, borderWidth: 2, borderColor: '#059669', shadowColor: '#10B981', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4 }}>
-            <Text allowFontScaling={false} style={{ color: '#FFFFFF', fontSize: 24, textAlign: 'center', marginBottom: 4 }}>🎯</Text>
+            <View style={{ alignItems: 'center', marginBottom: 4 }}>{renderIconForKey('Position', 24, '#FFFFFF')}</View>
             <Text allowFontScaling={false} style={{ color: '#D1FAE5', fontSize: 12, fontWeight: '600', textAlign: 'center', marginBottom: 4 }}>Position</Text>
             <Text allowFontScaling={false} style={{ color: '#FFFFFF', fontSize: 11, textAlign: 'center', lineHeight: 14 }}>{currentPlan.personalInsights.positionInsight}</Text>
           </View>
           
           {/* Goal Card */}
           <View style={{ width: '48%', backgroundColor: '#8B5CF6', borderRadius: 12, padding: 12, marginBottom: 8, borderWidth: 2, borderColor: '#7C3AED', shadowColor: '#8B5CF6', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4 }}>
-            <Text allowFontScaling={false} style={{ color: '#FFFFFF', fontSize: 24, textAlign: 'center', marginBottom: 4 }}>🎯</Text>
+            <View style={{ alignItems: 'center', marginBottom: 4 }}>{renderIconForKey('Goal', 24, '#FFFFFF')}</View>
             <Text allowFontScaling={false} style={{ color: '#E0E7FF', fontSize: 12, fontWeight: '600', textAlign: 'center', marginBottom: 4 }}>Goal</Text>
             <Text allowFontScaling={false} style={{ color: '#FFFFFF', fontSize: 11, textAlign: 'center', lineHeight: 14 }}>{currentPlan.personalInsights.goalAlignment}</Text>
           </View>
         </View>
         
         {/* Unique Combination - Highlighted */}
-        <View style={{ backgroundColor: '#D4AF37', borderRadius: 12, padding: 16, borderWidth: 2, borderColor: '#B8860B' }}>
-          <Text allowFontScaling={false} style={{ color: '#1A1A1A', fontSize: 16, fontWeight: '800', textAlign: 'center', marginBottom: 4 }}>🔥 1 in 1,000</Text>
+        <View style={{ backgroundColor: '#D4AF37', borderRadius: 12, padding: 16, borderWidth: 2, borderColor: '#B8860B', alignItems: 'center' }}>
+          <View style={{ marginBottom: 6 }}>
+            <FireIcon size={22} color={'#1A1A1A'} />
+          </View>
+          <Text allowFontScaling={false} style={{ color: '#1A1A1A', fontSize: 16, fontWeight: '800', textAlign: 'center', marginBottom: 2 }}>1 in 1,000,000</Text>
           <Text allowFontScaling={false} style={{ color: '#1A1A1A', fontSize: 12, fontWeight: '600', textAlign: 'center' }}>This plan is literally built for YOU!</Text>
         </View>
       </Animated.View>
@@ -601,13 +804,15 @@ const YourPlan = () => {
   };
 
   const GoalSelector = () => {
+    // noisy logs removed
+    
     const goals = [
       { id: 'improve_shooting', title: 'Improve Shooting', color: '#D4AF37', description: 'Better accuracy and form', icon: '🎯' },
       { id: 'better_layups', title: 'Better Layups', color: '#F59E0B', description: 'Master the art of layups', icon: '🏀' },
       { id: 'develop_stepback', title: 'Develop Stepback', color: '#EF4444', description: 'Create space and score', icon: '⚡' },
-      { id: 'improve_ballHandling', title: 'Improve Ball Handling', color: '#8B5CF6', description: 'Control the ball better', icon: '🤾' },
+      { id: 'improve_ball_handling', title: 'Improve Ball Handling', color: '#8B5CF6', description: 'Control the ball better', icon: '🤾' },
       { id: 'improve_defense', title: 'Improve Defense', color: '#10B981', description: 'Lock down opponents', icon: '🛡️' },
-      { id: 'more_athletic', title: 'More Athletic', color: '#3B82F6', description: 'Build speed and power', icon: '💪' }
+      { id: 'become_more_athletic', title: 'More Athletic', color: '#3B82F6', description: 'Build speed and power', icon: '💪' }
     ];
     
     return (
@@ -631,76 +836,72 @@ const YourPlan = () => {
               key={goal.id}
               onPress={() => {
                 if (goal.id !== profile?.goal) {
-                  const getProgressRecommendation = () => {
-                    if (!profile?.goal) return {
-                      title: 'Change Your Focus',
-                      message: `You're about to change your focus to ${goal.title}. This will create a new personalized training plan.`,
-                      recommendation: 'Ready to start a new journey!'
-                    };
-
-                    const { generatePersonalizedPlan } = require('../utils/planEngine');
-                    const currentPlan = generatePersonalizedPlan(profile);
-                    
-                    let currentGoalProgress = 0;
-                    if (currentPlan && currentPlan.weeklySchedule) {
-                      const workoutDaysPerWeek = currentPlan.weeklySchedule.filter((day: any) => day.type === 'workout').length;
-                      const totalPossibleWorkouts = workoutDaysPerWeek * 4; // 4 weeks target
-                      currentGoalProgress = Math.min(Math.round((userStats?.totalWorkouts || 0) / totalPossibleWorkouts * 100), 100);
-                    } else {
-                      currentGoalProgress = Math.min(Math.round((userStats?.totalWorkouts || 0) * 5), 100); // Fallback
-                    }
-                    
-                    const currentGoalTitle = profile.goal.replace('_', ' ').replace(/\b\w/g, l => l.toUpperCase());
-                    const newGoalTitle = goal.title;
-                    
-                    if (currentGoalProgress < 50) {
-                      return {
-                        title: 'Keep Building',
-                        message: `You're ${currentGoalProgress}% through ${currentGoalTitle}`,
-                        recommendation: `Complete ${currentGoalTitle} first for better results`
+                  const proceed = async () => {
+                    try {
+                      setIsLoading(true);
+                      // keep all previous onboarding selections, only change goal
+                      setGoal(goal.id);
+                      setPosition(profile?.position || '');
+                      setHeightRange(profile?.heightRange || '');
+                      setGender('');
+                      setCommitmentPerWeek(profile?.commitmentPerWeek || '');
+                      if (user) {
+                        const userRef = doc(db, 'users', user.uid);
+                        await updateDoc(userRef, {
+                          goal: goal.id,
+                          position: profile?.position || '',
+                          heightRange: profile?.heightRange || '',
+                          gender: '',
+                          commitmentPerWeek: profile?.commitmentPerWeek || '',
+                          ageGroup: ageGroup || '',
+                          weightRange: profile?.weightRange || '',
+                          painPoint: profile?.painPoint || '',
+                          obstacle: '',
+                          // keep nested profile in sync so that loaders reading profile reflect new goal
+                          profile: {
+                            ...(profile || {}),
+                            goal: goal.id,
+                            position: profile?.position || '',
+                            heightRange: profile?.heightRange || ''
+                          }
+                        });
+                      }
+                      const userProfile: UserProfile = {
+                        goal: goal.id,
+                        position: profile?.position || '',
+                        commitmentPerWeek: profile?.commitmentPerWeek || '',
+                        ageGroup: ageGroup || '',
+                        heightRange: profile?.heightRange || '',
+                        weightRange: profile?.weightRange || '',
+                        painPoint: profile?.painPoint || '',
+                        obstacle: ''
                       };
-                    } else if (currentGoalProgress < 80) {
-                      return {
-                        title: 'Great Progress',
-                        message: `You're ${currentGoalProgress}% through ${currentGoalTitle}`,
-                        recommendation: `Finish ${currentGoalTitle} to maximize your gains`
-                      };
-                    } else if (currentGoalProgress < 100) {
-                      return {
-                        title: 'Almost Mastery',
-                        message: `You're ${currentGoalProgress}% through ${currentGoalTitle}`,
-                        recommendation: `Complete the final push for mastery`
-                      };
-                    } else {
-                      return {
-                        title: 'Goal Achieved',
-                        message: `You've mastered ${currentGoalTitle}`,
-                        recommendation: `Ready for your next challenge`
-                      };
+                      const newPlan = generatePersonalizedPlan(userProfile);
+                      setGeneratedPlan(newPlan);
+                      setTrainingPlan(newPlan); // persist globally and to Firebase
+                      if (user?.uid) {
+                        // reload to ensure consistency
+                        await loadUserData(user.uid);
+                      }
+                      setIsLoading(false);
+                      Alert.alert('Updated', `Your goal has been changed to ${goal.title}.`);
+                    } catch (e) {
+                      setIsLoading(false);
+                      Alert.alert('Error', 'Failed updating plan. Please try again.');
                     }
                   };
-
-                  const recommendation = getProgressRecommendation();
-                  
-                  // Show custom modal instead of Alert
+                  // Always confirm with goal name
+                  setCurrentRecommendation({
+                    type: 'warning',
+                    title: 'Change Focus?',
+                    message: `Are you sure you want to change your goal to ${goal.title}?`,
+                    icon: '🎯',
+                    actions: [
+                      { text: 'No', onPress: () => setCurrentRecommendation(null) },
+                      { text: 'Yes', onPress: () => { setCurrentRecommendation(null); proceed(); } }
+                    ]
+                  });
                   setShowRecommendationModal(true);
-                  setCurrentRecommendation(recommendation);
-                  setSelectedGoal(goal);
-                  
-                  // Animate modal in
-                  Animated.parallel([
-                    Animated.timing(modalAnim, {
-                      toValue: 1,
-                      duration: 300,
-                      useNativeDriver: true,
-                    }),
-                    Animated.spring(modalAnim, {
-                      toValue: 1,
-                      tension: 100,
-                      friction: 8,
-                      useNativeDriver: true,
-                    })
-                  ]).start();
                 } else {
                   // Same goal selected, just add animation feedback
                   Animated.sequence([
@@ -730,12 +931,17 @@ const YourPlan = () => {
                 shadowOpacity: goal.id === profile?.goal ? 0.7 : 0.4,
                 shadowRadius: 10,
                 elevation: goal.id === profile?.goal ? 6 : 3,
-                transform: goal.id === profile?.goal ? [{ scale: 1.03 }] : [{ scale: 1 }]
+                transform: goal.id === profile?.goal ? [{ scale: 1.05 }] : [{ scale: 1 }]
               }}
             >
-              <Text allowFontScaling={false} style={{ fontSize: 32, textAlign: 'center', marginBottom: 14 }}>
-                {goal.icon}
-              </Text>
+              {goal.id === profile?.goal && (
+                <View style={{ position: 'absolute', top: 10, right: 10, backgroundColor: '#1A1A1A', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 10, borderWidth: 1, borderColor: '#FFFFFF20' }}>
+                  <Text allowFontScaling={false} style={{ color: '#FFFFFF', fontSize: 10, fontWeight: '800' }}>Current</Text>
+                </View>
+              )}
+              <View style={{ alignItems: 'center', marginBottom: 14 }}>
+                {renderIconForKey(goal.id, 28, '#FFFFFF')}
+              </View>
               
               <Text allowFontScaling={false} style={{
                 color: goal.id === profile?.goal ? '#FFFFFF' : goal.color,
@@ -769,261 +975,130 @@ const YourPlan = () => {
     );
   };
 
+  // Premium Focus Change Icon
+  const FocusChangePremiumIcon = ({ size = 28, color = "#FFFFFF" }) => (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Circle cx="12" cy="12" r="10" stroke={color} strokeWidth="2"/>
+      <Circle cx="12" cy="12" r="6" stroke={color} strokeWidth="2"/>
+      <Circle cx="12" cy="12" r="2" fill={color}/>
+      <Path d="M12 2l2 4-2 4-2-4 2-4z" fill={color}/>
+      <Path d="M12 18l2 4-2 4-2-4 2-4z" fill={color}/>
+      <Path d="M2 12l4 2-4 2-4-2 4-2z" fill={color}/>
+      <Path d="M22 12l4 2-4 2-4-2 4-2z" fill={color}/>
+    </Svg>
+  );
+
   const RecommendationModal = () => {
-    if (!showRecommendationModal || !currentRecommendation || !selectedGoal) return null;
-
-    const getModalIcon = () => {
-      if (currentRecommendation.title.includes('Keep Building')) return <ProgressIcon size={48} color={colors.accent} />;
-      if (currentRecommendation.title.includes('Great Progress')) return <TargetIcon size={48} color={colors.accent} />;
-      if (currentRecommendation.title.includes('Almost Mastery')) return <TrophyIcon size={48} color={colors.accent} />;
-      if (currentRecommendation.title.includes('Goal Achieved')) return <RocketIcon size={48} color={colors.accent} />;
-      return <ProgressIcon size={48} color={colors.accent} />;
-    };
-
-    const getModalColors = () => {
-      return { 
-        primary: colors.accent, 
-        secondary: colors.accent + '20',
-        background: colors.accent + '10'
-      };
-    };
-
-    const modalColors = getModalColors();
-
-    const handleConfirm = async () => {
-      // Animate modal out
-      Animated.timing(modalAnim, {
-        toValue: 0,
-        duration: 200,
-        useNativeDriver: true,
-      }).start(() => {
-        setShowRecommendationModal(false);
-      });
-      try {
-        setIsLoading(true);
-        
-        // Update local store with ALL onboarding data
-        setGoal(selectedGoal.id);
-        setPosition(profile?.position || '');
-        setHeightRange(profile?.heightRange || '');
-        setGender('');
-        setCommitmentPerWeek(profile?.commitmentPerWeek || '');
-
-        // Update Firebase with ALL onboarding data
-        if (user) {
-          const userRef = doc(db, 'users', user.uid);
-          await updateDoc(userRef, {
-            goal: selectedGoal.id,
-            position: profile?.position || '',
-            heightRange: profile?.heightRange || '',
-            gender: '',
-            commitmentPerWeek: profile?.commitmentPerWeek || '',
-            ageGroup: ageGroup || '',
-            weightRange: profile?.weightRange || '',
-            painPoint: profile?.painPoint || '',
-            obstacle: ''
-          });
-        }
-
-        // Simulate loading time for better UX
-        await new Promise(resolve => setTimeout(resolve, 2000));
-
-        // Generate new plan with updated profile - using ALL onboarding data
-        const userProfile: UserProfile = {
-          goal: selectedGoal.id,
-          position: profile?.position || '',
-          commitmentPerWeek: profile?.commitmentPerWeek || '',
-          ageGroup: ageGroup || '',
-          heightRange: profile?.heightRange || '',
-          weightRange: profile?.weightRange || '',
-          painPoint: profile?.painPoint || '',
-          obstacle: ''
-        };
-
-        const newPlan = generatePersonalizedPlan(userProfile);
-        setGeneratedPlan(newPlan);
-        
-        setIsLoading(false);
-        
-        Alert.alert('Success', 'Your new plan has been loaded successfully!');
-      } catch (error) {
-        setIsLoading(false);
-        Alert.alert('Error', 'Failed to update your plan. Please try again.');
-      }
-    };
+    if (!showRecommendationModal || !currentRecommendation) return null;
 
     return (
-      <View style={{
-        position: 'absolute',
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        backgroundColor: 'rgba(0, 0, 0, 0.8)',
-        justifyContent: 'center',
-        alignItems: 'center',
-        zIndex: 1000,
-        paddingHorizontal: 24
-      }}>
-        <Animated.View style={{
-          backgroundColor: colors.cardBackground,
-          borderRadius: 32,
-          padding: 40,
-          width: '100%',
-          maxWidth: 380,
-          shadowColor: colors.accent,
-          shadowOffset: { width: 0, height: 12 },
-          shadowOpacity: 0.4,
-          shadowRadius: 24,
-          elevation: 12,
-          borderWidth: 2,
-          borderColor: modalColors.primary,
-          opacity: modalAnim,
-          transform: [
-            {
-              scale: modalAnim.interpolate({
-                inputRange: [0, 1],
-                outputRange: [0.8, 1],
-              })
-            },
-            {
-              translateY: modalAnim.interpolate({
-                inputRange: [0, 1],
-                outputRange: [50, 0],
-              })
-            }
-          ]
+      <Modal
+        transparent={true}
+        visible={showRecommendationModal}
+        animationType="fade"
+        onRequestClose={() => setShowRecommendationModal(false)}
+      >
+        <View style={{ 
+          flex: 1, 
+          backgroundColor: 'rgba(0,0,0,0.5)', 
+          justifyContent: 'center', 
+          alignItems: 'center',
+          paddingHorizontal: 24
         }}>
-          {/* Animated Icon */}
-          <View style={{ alignItems: 'center', marginBottom: 32 }}>
-            <Animated.View style={{
-              width: 100,
-              height: 100,
-              borderRadius: 50,
-              backgroundColor: modalColors.background,
-              alignItems: 'center',
-              justifyContent: 'center',
-              marginBottom: 20,
-              borderWidth: 3,
-              borderColor: modalColors.primary,
-              shadowColor: modalColors.primary,
-              shadowOffset: { width: 0, height: 8 },
-              shadowOpacity: 0.3,
-              shadowRadius: 16,
-              elevation: 8
-            }}>
-              {getModalIcon()}
-            </Animated.View>
-          </View>
-
-          {/* Title - Bigger and more prominent */}
-          <Text allowFontScaling={false} style={{
-            color: colors.text,
-            fontSize: 28,
-            fontWeight: '900',
-            textAlign: 'center',
-            marginBottom: 12
-          }}>
-            {currentRecommendation.title}
-          </Text>
-
-          {/* Progress Bar Visual */}
           <View style={{
-            backgroundColor: colors.border,
-            borderRadius: 12,
-            height: 8,
-            marginBottom: 24,
-            overflow: 'hidden'
-          }}>
-            <Animated.View style={{
-              height: '100%',
-              backgroundColor: modalColors.primary,
-              borderRadius: 12,
-              width: '70%' // Visual progress indicator
-            }} />
-        </View>
-        
-          {/* Recommendation - More visual */}
-          <View style={{
-            backgroundColor: modalColors.background,
+            backgroundColor: colors.cardBackground,
             borderRadius: 20,
-            padding: 20,
-            marginBottom: 32,
-            borderWidth: 2,
-            borderColor: modalColors.primary + '30',
-            alignItems: 'center'
+            padding: 28,
+            width: '100%',
+            maxWidth: 400,
+            shadowColor: '#000',
+            shadowOffset: { width: 0, height: 8 },
+            shadowOpacity: 0.3,
+            shadowRadius: 16,
+            elevation: 12,
+            borderWidth: 3,
+            borderColor: colors.accent
           }}>
-            <Text allowFontScaling={false} style={{
-              color: modalColors.primary,
-              fontSize: 18,
-              fontWeight: '800',
-              textAlign: 'center',
-              lineHeight: 24
-            }}>
-              {currentRecommendation.recommendation}
-            </Text>
-          </View>
-
-          {/* Buttons - Smaller and more balanced */}
-          <View style={{ flexDirection: 'row', gap: 12 }}>
-            <TouchableOpacity
-              onPress={() => {
-                // Animate modal out
-                Animated.timing(modalAnim, {
-                  toValue: 0,
-                  duration: 200,
-                  useNativeDriver: true,
-                }).start(() => {
-                  setShowRecommendationModal(false);
-                });
-              }}
-              style={{
-                flex: 1,
-                backgroundColor: colors.border,
-                borderRadius: 16,
-                padding: 12,
-                alignItems: 'center',
-                borderWidth: 1,
-                borderColor: colors.border
-              }}
-            >
-              <Text allowFontScaling={false} style={{ 
-                color: colors.text,
-                fontSize: 14,
-                fontWeight: '700'
-              }}>
-                Stay Focused
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={handleConfirm}
-              style={{
-                flex: 1,
-                backgroundColor: modalColors.primary,
-                borderRadius: 16,
-                padding: 12,
-                alignItems: 'center',
-                shadowColor: modalColors.primary,
+            {/* Header */}
+            <View style={{ alignItems: 'center', marginBottom: 24 }}>
+              <View style={{ 
+                width: 60, 
+                height: 60, 
+                borderRadius: 30, 
+                backgroundColor: colors.accent,
+                alignItems: 'center', 
+                justifyContent: 'center',
+                marginBottom: 16,
+                shadowColor: colors.accent,
                 shadowOffset: { width: 0, height: 4 },
                 shadowOpacity: 0.3,
                 shadowRadius: 8,
-                elevation: 4,
-                borderWidth: 1,
-                borderColor: modalColors.primary
-              }}
-            >
-              <Text allowFontScaling={false} style={{
-                color: '#1A1A1A',
-                fontSize: 14,
-                fontWeight: '700'
+                elevation: 4
               }}>
-                Continue
+                <FocusChangePremiumIcon size={28} color="#FFFFFF" />
+              </View>
+              
+              <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '900', fontSize: 24, marginBottom: 8, textAlign: 'center' }}>
+                Change Focus?
               </Text>
+              
+              <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 16, textAlign: 'center', lineHeight: 22 }}>
+                You haven't finished your current goal yet. Are you sure you want to change your focus?
+              </Text>
+            </View>
+
+            {/* Action Buttons */}
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}>
+              <TouchableOpacity
+                onPress={() => {
+                  setShowRecommendationModal(false);
+                  setCurrentRecommendation(null);
+                }}
+                style={{
+                  flex: 1,
+                  backgroundColor: colors.border,
+                  borderRadius: 16,
+                  paddingVertical: 16,
+                  alignItems: 'center',
+                  borderWidth: 2,
+                  borderColor: colors.border
+                }}
+              >
+                <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '700', fontSize: 16, textAlign: 'center' }}>
+                  Keep Current Goal
+                </Text>
+              </TouchableOpacity>
+              
+              <TouchableOpacity
+                onPress={() => {
+                  setShowRecommendationModal(false);
+                  if (currentRecommendation.actions && currentRecommendation.actions[1]) {
+                    currentRecommendation.actions[1].onPress();
+                  }
+                }}
+                style={{
+                  flex: 1,
+                  backgroundColor: colors.accent,
+                  borderRadius: 16,
+                  paddingVertical: 16,
+                  alignItems: 'center',
+                  borderWidth: 2,
+                  borderColor: colors.accent,
+                  shadowColor: colors.accent,
+                  shadowOffset: { width: 0, height: 4 },
+                  shadowOpacity: 0.3,
+                  shadowRadius: 8,
+                  elevation: 4
+                }}
+              >
+                <Text allowFontScaling={false} style={{ color: '#1A1A1A', fontWeight: '700', fontSize: 16, textAlign: 'center' }}>
+                  Change Focus
+                </Text>
               </TouchableOpacity>
             </View>
-        </Animated.View>
-      </View>
+          </View>
+        </View>
+      </Modal>
     );
   };
 
@@ -1031,13 +1106,13 @@ const YourPlan = () => {
     <View style={{ backgroundColor: colors.cardBackground, paddingHorizontal: 24, paddingVertical: 16, borderTopWidth: 1, borderTopColor: colors.border }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
         <TouchableOpacity onPress={() => navigation.navigate('Home')} style={{ alignItems: 'center', flex: 1 }}>
-          <HomeIcon size={20} color={colors.accent} />
-          <Text allowFontScaling={false} style={{ color: colors.accent, fontSize: 12, fontWeight: '600' }}>Home</Text>
+          <HomeIcon size={20} color={colors.secondaryText} />
+          <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 12 }}>Home</Text>
         </TouchableOpacity>
         
         <TouchableOpacity onPress={() => navigation.navigate('Progress')} style={{ alignItems: 'center', flex: 1 }}>
-          <ChartIcon size={20} color={colors.accent} />
-          <Text allowFontScaling={false} style={{ color: colors.accent, fontSize: 12, fontWeight: '600' }}>Progress</Text>
+          <ChartIcon size={20} color={colors.secondaryText} />
+          <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 12 }}>Progress</Text>
         </TouchableOpacity>
         
         <TouchableOpacity style={{ alignItems: 'center', flex: 1 }}>
@@ -1046,8 +1121,8 @@ const YourPlan = () => {
         </TouchableOpacity>
         
         <TouchableOpacity onPress={() => navigation.navigate('Settings')} style={{ alignItems: 'center', flex: 1 }}>
-          <SettingsIcon size={20} color={colors.accent} />
-          <Text allowFontScaling={false} style={{ color: colors.accent, fontSize: 12, fontWeight: '600' }}>Settings</Text>
+          <SettingsIcon size={20} color={colors.secondaryText} />
+          <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 12 }}>Settings</Text>
         </TouchableOpacity>
         
         <TouchableOpacity onPress={() => navigation.navigate('Training')} style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center', marginLeft: 16 }}>
@@ -1063,7 +1138,7 @@ const YourPlan = () => {
       
       <Header />
       
-      <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
+      <ScrollView ref={scrollRef} style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
         <PlanOverview />
         <VisualPlanOverview />
         <TrainingFocus />

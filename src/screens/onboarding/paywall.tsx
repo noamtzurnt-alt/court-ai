@@ -1,6 +1,6 @@
 import React from 'react';
 import { I18nManager } from 'react-native';
-import { View, StatusBar, Text, TouchableOpacity, ScrollView, Alert, ActivityIndicator } from 'react-native';
+import { View, StatusBar, Text, TouchableOpacity, ScrollView, Alert, ActivityIndicator, Image } from 'react-native';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { useAppStore } from '../../store/useAppStore';
 import { useAuthStore } from '../../store/useAuthStore';
@@ -69,12 +69,24 @@ export default function Paywall() {
         </View>
       </View>
 
-      <View style={{ flex: 1, paddingHorizontal: 24, justifyContent: 'center' }}>
-        <Text allowFontScaling={false} style={{ color: '#FFFFFF', fontWeight: '900', fontSize: 28, lineHeight: 34, textAlign: 'center' }}>
+      <View style={{ flex: 1, paddingHorizontal: 24, justifyContent: 'flex-start', paddingTop: 100 }}>
+        <Text allowFontScaling={false} style={{ color: '#FFFFFF', fontWeight: '900', fontSize: 28, lineHeight: 34, textAlign: 'center', marginBottom: 24 }}>
           We want you to{`\n`}try Court AI for free.
         </Text>
 
-        <View style={{ alignItems: 'center', marginTop: 500 }}>
+        <Image
+          source={require('../../../assets/courtai_shooter_paywall.png')}
+          style={{
+            width: 415,
+            height: 415,
+            alignSelf: 'center',
+            marginTop: 20,
+            marginBottom: 20,
+          }}
+          resizeMode="contain"
+        />
+
+        <View style={{ alignItems: 'center', marginTop: 20 }}>
           <Text allowFontScaling={false} style={{ color: '#D4AF37', fontSize: 20, fontWeight: '900', textShadowColor: '#D4AF37', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 2 }}>✓ No Payment Due Now</Text>
         </View>
       </View>

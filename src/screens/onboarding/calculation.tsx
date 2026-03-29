@@ -4,6 +4,7 @@ import { View, StatusBar, Text, TouchableOpacity } from 'react-native';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { useAppStore } from '../../store/useAppStore';
 import { generatePersonalizedPlan, UserProfile, TrainingPlan } from '../../utils/planEngine';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
 
 // Progress bar component
@@ -40,27 +41,43 @@ export default function Calculation() {
   const [generatedPlan, setGeneratedPlan] = React.useState<TrainingPlan | null>(null);
 
   useFocusEffect(React.useCallback(() => {
-    console.log('✅ Calculation');
-    console.log('Profile from store:', profile);
-    console.log('AgeGroup from store:', ageGroup);
-    
-    // Generate plan based on REAL onboarding answers from store
-    const userProfile: UserProfile = {
-      goal: profile?.goal || 'improve_shooting',
-      position: profile?.position || 'guard',
-      commitmentPerWeek: profile?.commitmentPerWeek || '3-4',
-      ageGroup: ageGroup || 'A13_16',
-      heightRange: profile?.heightRange || '5_8_to_6_2',
-      weightRange: profile?.weightRange || '140_to_180',
-      painPoint: profile?.painPoint || 'miss_open_shots',
-      obstacle: 'motivation' // Default obstacle
+    const generateAndSavePlan = async () => {
+      console.log('✅ Calculation');
+      console.log('Profile from store:', profile);
+      console.log('AgeGroup from store:', ageGroup);
+      
+      // Generate plan based on REAL onboarding answers from store
+      const userProfile: UserProfile = {
+        goal: profile?.goal || 'improve_shooting',
+        position: profile?.position || 'guard',
+        commitmentPerWeek: profile?.commitmentPerWeek || '3-4',
+        ageGroup: ageGroup || 'A13_16',
+        heightRange: profile?.heightRange || '5_8_to_6_2',
+        weightRange: profile?.weightRange || '140_to_180',
+        painPoint: profile?.painPoint || 'miss_open_shots',
+        obstacle: 'motivation' // Default obstacle
+      };
+      
+      console.log('🎯 Creating plan with profile:', userProfile);
+      const plan = generatePersonalizedPlan(userProfile);
+      setGeneratedPlan(plan);
+      console.log('🎯 Generated plan:', plan);
+      
+      // Save the generated plan to store immediately (temporary for this session)
+      const { setTrainingPlan } = useAppStore.getState();
+      setTrainingPlan(plan);
+      console.log('🎯 Plan saved to store (temporary)');
+      
+      // Also save to AsyncStorage for persistence during onboarding
+      try {
+        await AsyncStorage.setItem('tempGeneratedPlan', JSON.stringify(plan));
+        console.log('🎯 Plan saved to AsyncStorage');
+      } catch (error) {
+        console.error('Error saving plan to AsyncStorage:', error);
+      }
     };
-    
-    console.log('🎯 Creating plan with profile:', userProfile);
-    const plan = generatePersonalizedPlan(userProfile);
-    setGeneratedPlan(plan);
-    console.log('🎯 Generated plan:', plan);
-    
+
+    generateAndSavePlan();
     return undefined;
   }, [profile, ageGroup]));
 

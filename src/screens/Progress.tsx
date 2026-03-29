@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, StatusBar, TouchableOpacity, ScrollView, Image } from 'react-native';
+import { View, Text, StatusBar, TouchableOpacity, ScrollView, Image, InteractionManager } from 'react-native';
 import Svg, { Path, Circle, Rect, Line } from 'react-native-svg';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { useAppStore } from '../store/useAppStore';
@@ -9,16 +9,14 @@ import LogoHeader from '../components/LogoHeader';
 
 export default function Progress() {
   const navigation = useNavigation<any>();
-  const { profile, ageGroup, isPremium } = useAppStore();
+  const { profile, ageGroup, isPremium, trainingPlan } = useAppStore();
   const { userStats, workoutHistory, initialize } = useTrainingStore();
   const { isDarkMode } = useDarkModeStore();
 
   useFocusEffect(React.useCallback(() => {
-    console.log('✅ Progress');
-    
-    initialize();
+    // Don't run any heavy operations - let the UI be completely responsive
     return undefined;
-  }, [initialize]));
+  }, []));
 
   const getThemeColors = () => {
     return isDarkMode ? {
@@ -42,6 +40,12 @@ export default function Progress() {
 
   const colors = getThemeColors();
 
+  const getDayName = () => {
+    // Use short day names to keep the layout tight in the "Day" card
+    const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    return days[new Date().getDay()];
+  };
+
   // SVG Icon Components
   const ChartIcon = ({ size = 18, color = colors.accent }) => (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
@@ -56,6 +60,13 @@ export default function Progress() {
       <Circle cx="12" cy="12" r="10" stroke={color} strokeWidth="2"/>
       <Path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z" fill={color}/>
       <Path d="M12 2v20M2 12h20" stroke="#1A1A1A" strokeWidth="1"/>
+    </Svg>
+  );
+
+  // Activity icon (waveform/pulse) for Recent Activity card
+  const ActivityIcon = ({ size = 28, color = colors.accent }) => (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M2 12h4l2-6 4 12 2-6h6" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
     </Svg>
   );
 
@@ -139,16 +150,39 @@ export default function Progress() {
         </View>
         
         <View style={{ flex: 1, backgroundColor: colors.cardBackground, borderRadius: 12, padding: 16, marginLeft: 8, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 4, elevation: 2, borderWidth: 2, borderColor: '#D4AF37' }}>
-          <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '900', fontSize: 24, textAlign: 'center' }}>{Math.round((userStats?.totalTimeSpent || 0) / 60 * 10) / 10}h</Text>
-          <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 12, textAlign: 'center', marginTop: 4 }}>Total Time</Text>
+          <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '900', fontSize: 24, textAlign: 'center' }}>{getDayName()}</Text>
+          <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 12, textAlign: 'center', marginTop: 4 }}>Day</Text>
         </View>
       </View>
     </View>
   );
 
   const GoalProgress = () => {
-    const getGoalTitle = () => {
-      switch(profile?.goal) {
+    // All available goals to browse
+    const goals = [
+      { id: 'improve_shooting', label: 'Shooting' },
+      { id: 'better_layups', label: 'Layups' },
+      { id: 'develop_stepback', label: 'Stepback' },
+      { id: 'improve_ball_handling', label: 'Ball Handling' },
+      { id: 'improve_defense', label: 'Defense' },
+      { id: 'become_more_athletic', label: 'Athleticism' },
+    ];
+
+    // Ensure the user's current plan goal is shown first and selected by default
+    const orderedGoals = React.useMemo(() => {
+      if (!profile?.goal) return goals;
+      const idx = goals.findIndex(g => g.id === profile.goal);
+      if (idx <= 0) return goals;
+      const copy = [...goals];
+      const [current] = copy.splice(idx, 1);
+      return [current, ...copy];
+    }, [profile?.goal]);
+
+    const [selectedGoal, setSelectedGoal] = React.useState<string>(profile?.goal || goals[0].id);
+
+    const getGoalTitle = (goal?: string) => {
+      const g = goal || selectedGoal;
+      switch(g) {
         case 'improve_shooting': return 'Shooting Consistency';
         case 'better_layups': return 'Layups & Finishing';
         case 'develop_stepback': return 'Stepback Jumper';
@@ -159,74 +193,125 @@ export default function Progress() {
       }
     };
 
-    const getGoalColor = () => {
-      switch(profile?.goal) {
-        case 'improve_shooting': return '#10B981';
-        case 'better_layups': return '#3B82F6';
-        case 'develop_stepback': return '#F59E0B';
+    const getGoalColor = (goal?: string) => {
+      const g = goal || selectedGoal;
+      switch(g) {
+        case 'improve_shooting': return '#D4AF37';
+        case 'better_layups': return '#F59E0B';
+        case 'develop_stepback': return '#EF4444';
         case 'improve_ball_handling': return '#8B5CF6';
-        case 'improve_defense': return '#EF4444';
-        case 'become_more_athletic': return '#06B6D4';
+        case 'improve_defense': return '#10B981';
+        case 'become_more_athletic': return '#3B82F6';
         default: return '#D4AF37';
       }
     };
 
-    // Calculate progress based on user's training plan
-    const calculateProgress = () => {
-      if (!userStats || !profile?.goal) return { percentage: 0, completed: 0, total: 100 };
-      
-      // Get the user's training plan to calculate realistic targets
-      const { generatePersonalizedPlan } = require('../utils/planEngine');
-      const trainingPlan = generatePersonalizedPlan(profile);
-      
-      if (!trainingPlan || !trainingPlan.weeklySchedule) {
-        // Fallback to basic calculation
-        const goalTargets = {
-          'improve_shooting': { total: 100, completed: userStats.totalWorkouts * 2 },
-          'better_layups': { total: 80, completed: userStats.totalWorkouts * 1.5 },
-          'develop_stepback': { total: 120, completed: userStats.totalWorkouts * 2.5 },
-          'improve_ball_handling': { total: 60, completed: userStats.totalWorkouts * 1.2 },
-          'improve_defense': { total: 90, completed: userStats.totalWorkouts * 1.8 },
-          'become_more_athletic': { total: 150, completed: userStats.totalWorkouts * 3 }
-        };
-
-        const target = goalTargets[profile.goal as keyof typeof goalTargets] || { total: 100, completed: 0 };
-        const percentage = Math.min(Math.round((target.completed / target.total) * 100), 100);
-        
-        return {
-          percentage,
-          completed: Math.round(target.completed),
-          total: target.total
-        };
+    // Calculate progress identical to Analytics.tsx Goals tab
+    const calculateProgress = (goal: string) => {
+      if (!userStats || !profile || !trainingPlan) {
+        return { percentage: 0, completed: 0, total: 0 };
       }
-      
-      // Calculate based on the training plan
-      const workoutDays = trainingPlan.weeklySchedule.filter((day: any) => day.type === 'workout').length;
-      const weeklyTarget = workoutDays * 10; // 10 points per workout
-      const monthlyTarget = weeklyTarget * 4; // 4 weeks
-      
-      const completed = userStats.totalWorkouts * 10; // 10 points per workout
-      const percentage = Math.min(Math.round((completed / monthlyTarget) * 100), 100);
-      
+
+      const currentGoal = goal || profile.goal;
+      if (!currentGoal) {
+        return { percentage: 0, completed: 0, total: 0 };
+      }
+
+      // Count workouts from workoutHistory filtered by goalId
+      const goalWorkouts = workoutHistory.filter(w => w.goalId === currentGoal);
+      const goalWorkoutCount = goalWorkouts.length;
+
+      // weeklyTarget based on user's commitment (same logic as Analytics.tsx)
+      let weeklyTarget: number;
+      switch (profile?.commitmentPerWeek) {
+        case '1-2':
+          weeklyTarget = 1.5;
+          break;
+        case '3-4':
+          weeklyTarget = 3.5;
+          break;
+        case '5+':
+          weeklyTarget = 5.5;
+          break;
+        default:
+          weeklyTarget = 3.5;
+      }
+
+      // Long-term target (~1 year) with per-goal multipliers
+      const multipliers: Record<string, number> = {
+        improve_defense: 1.4,
+        become_more_athletic: 1.3,
+        improve_ball_handling: 1.2,
+        develop_stepback: 1.1,
+        improve_shooting: 1.0,
+        better_layups: 0.9,
+      };
+
+      const longTermTarget = Math.round(
+        weeklyTarget * 52 * (multipliers[currentGoal] || 1)
+      );
+
+      // Prefer per-goal workout count from stats when available
+      const perGoalCount =
+        (userStats as any)?.workoutsByGoal?.[currentGoal] != null
+          ? Math.max(
+              0,
+              parseInt(
+                String((userStats as any).workoutsByGoal[currentGoal]),
+                10
+              )
+            )
+          : goalWorkoutCount;
+
+      const currentProgress = perGoalCount;
+      const percentage = longTermTarget
+        ? Math.min(Math.round((currentProgress / longTermTarget) * 100), 100)
+        : 0;
+
       return {
         percentage,
-        completed: Math.round(completed),
-        total: monthlyTarget
+        completed: currentProgress,
+        total: longTermTarget,
       };
     };
 
-    const progress = calculateProgress();
+    const progress = calculateProgress(selectedGoal);
 
     return (
       <View style={{ marginHorizontal: 24, marginBottom: 24 }}>
-        <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '900', fontSize: 20, marginBottom: 16 }}>Goal Progress</Text>
+        <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '900', fontSize: 20, marginBottom: 12 }}>Goal Progress</Text>
+
+        {/* Goal selector chips */}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingVertical: 4, paddingHorizontal: 2, marginBottom: 12 }}>
+          {orderedGoals.map(g => {
+            const active = selectedGoal === g.id;
+            const color = getGoalColor(g.id);
+            return (
+              <TouchableOpacity
+                key={g.id}
+                onPress={() => setSelectedGoal(g.id)}
+                style={{
+                  paddingHorizontal: 12,
+                  paddingVertical: 8,
+                  borderRadius: 16,
+                  marginRight: 8,
+                  backgroundColor: active ? color + '20' : colors.cardBackground,
+                  borderWidth: 1,
+                  borderColor: active ? color : colors.border
+                }}
+              >
+                <Text allowFontScaling={false} style={{ color: active ? color : colors.secondaryText, fontWeight: active ? '700' : '500', fontSize: 13 }}>{g.label}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
         
         <View style={{ backgroundColor: colors.cardBackground, borderRadius: 16, padding: 20, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 8, elevation: 4, borderWidth: 2, borderColor: '#D4AF37' }}>
-          <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '700', fontSize: 16, marginBottom: 8 }}>{getGoalTitle()}</Text>
+          <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '700', fontSize: 16, marginBottom: 8 }}>{getGoalTitle(selectedGoal)}</Text>
           
           <View style={{ backgroundColor: colors.border, borderRadius: 8, height: 8, marginBottom: 12 }}>
             <View style={{ 
-              backgroundColor: progress.percentage >= 100 ? getGoalColor() : getGoalColor() + '80', 
+              backgroundColor: progress.percentage >= 100 ? getGoalColor(selectedGoal) : getGoalColor(selectedGoal) + '80', 
               borderRadius: 8, 
               height: 8, 
               width: `${progress.percentage}%` 
@@ -238,7 +323,7 @@ export default function Progress() {
               {progress.percentage}% Complete
             </Text>
             <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 12 }}>
-              {progress.completed}/{progress.total} points
+              {progress.completed}/{progress.total}
             </Text>
           </View>
           
@@ -257,67 +342,66 @@ export default function Progress() {
     );
   };
 
-  const RecentActivity = () => {
-    const recentWorkouts = workoutHistory.slice(0, 2);
+  const ActivityAndActions = () => {
+    const recentWorkouts = workoutHistory.slice(0, 3);
+    
+    // Goal mapping for Recent Activity
+    const goalMap: Record<string, string> = {
+      improve_shooting: 'Shooting',
+      better_layups: 'Layups',
+      develop_stepback: 'Stepback',
+      improve_ball_handling: 'Ball Handling',
+      improve_defense: 'Defense',
+      become_more_athletic: 'Athleticism'
+    };
     
     return (
-      <View style={{ marginHorizontal: 24, marginBottom: 24 }}>
-        <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '900', fontSize: 20, marginBottom: 16 }}>Recent Activity</Text>
+      <View style={{ marginHorizontal: 24, marginBottom: 32 }}>
+        <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '900', fontSize: 18, marginBottom: 12 }}>Activity & Stats</Text>
         
-        {recentWorkouts.length > 0 ? (
-          <View style={{ backgroundColor: colors.cardBackground, borderRadius: 12, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 4, elevation: 2, borderWidth: 2, borderColor: '#D4AF37' }}>
-            {recentWorkouts.map((workout, index) => (
-              <View key={workout.id}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 16, paddingHorizontal: 20 }}>
-                  <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: '#DCFCE7', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
-                    <BasketballIcon size={16} color={colors.accent} />
-                  </View>
+        {/* Recent Activity - same as Analytics */}
+        <View style={{ backgroundColor: colors.cardBackground, borderRadius: 16, padding: 20, marginBottom: 16, borderWidth: 2, borderColor: '#D4AF37', shadowColor: '#D4AF37', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4 }}>
+          <Text allowFontScaling={false} style={{ color: colors.text, fontSize: 18, fontWeight: '800', marginBottom: 16, textAlign: 'center' }}>
+            Recent Activity
+          </Text>
+          {workoutHistory && workoutHistory.length > 0 ? (
+            (() => {
+              const workout = workoutHistory[0] as any;
+              const category = goalMap[workout.goalId] || goalMap[profile?.goal || ''] || 'Basketball';
+              const day = new Date(workout.completedAt).toLocaleDateString('en-US', { weekday: 'long' });
+              return (
+                <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: colors.border, borderRadius: 8, padding: 12 }}>
+                  <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accent, marginRight: 12 }} />
                   <View style={{ flex: 1 }}>
-                    <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '600', fontSize: 14 }}>{workout.title}</Text>
-                    <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 12, marginTop: 2 }}>
-                      Completed {Math.floor((Date.now() - workout.completedAt.getTime()) / (1000 * 60 * 60))} hours ago
+                    <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '600', fontSize: 14 }}>{workout.title} • {category}</Text>
+                    <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 12 }}>
+                      {day} • {new Date(workout.completedAt).toLocaleDateString()}
                     </Text>
                   </View>
-                  <Text allowFontScaling={false} style={{ color: '#10B981', fontWeight: '600', fontSize: 12 }}>+{workout.points} pts</Text>
                 </View>
-                {index < recentWorkouts.length - 1 && (
-                  <View style={{ height: 1, backgroundColor: '#F3F4F6', marginHorizontal: 20 }} />
-                )}
-              </View>
-            ))}
-          </View>
-        ) : (
-          <View style={{ backgroundColor: colors.cardBackground, borderRadius: 12, padding: 16, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 4, elevation: 2, borderWidth: 2, borderColor: '#D4AF37' }}>
-            <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 14, textAlign: 'center' }}>No workouts completed yet</Text>
-          </View>
-        )}
+              );
+            })()
+          ) : (
+            <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 14, textAlign: 'center', paddingVertical: 20 }}>
+              No workouts completed yet
+            </Text>
+          )}
+        </View>
+        
+        <View style={{ flexDirection: 'row' }}>
+          {/* View Stats Card */}
+          <TouchableOpacity 
+            onPress={() => navigation.navigate('Analytics')}
+            style={{ flex: 1, backgroundColor: colors.cardBackground, borderRadius: 16, padding: 16, alignItems: 'center', justifyContent: 'center', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 8, elevation: 4, borderWidth: 2, borderColor: '#D4AF37' }}
+          >
+            <ChartIcon size={28} color={colors.accent} />
+            <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '800', fontSize: 16, marginTop: 8, textAlign: 'center' }}>View Stats</Text>
+            <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 12, marginTop: 4, textAlign: 'center' }}>Deep dive into your progress</Text>
+          </TouchableOpacity>
+        </View>
       </View>
     );
   };
-
-  const QuickActions = () => (
-    <View style={{ marginHorizontal: 24, marginBottom: 40 }}>
-      <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '900', fontSize: 20, marginBottom: 16 }}>Quick Actions</Text>
-      
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-        <TouchableOpacity 
-          onPress={() => navigation.navigate('Training')}
-          style={{ flex: 1, backgroundColor: colors.border, borderRadius: 12, padding: 16, marginRight: 8, alignItems: 'center' }}
-        >
-          <BasketballIcon size={24} color={colors.accent} />
-          <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '600', fontSize: 14, textAlign: 'center' }}>Start Training</Text>
-        </TouchableOpacity>
-        
-        <TouchableOpacity 
-          onPress={() => navigation.navigate('Analytics')}
-          style={{ flex: 1, backgroundColor: colors.border, borderRadius: 12, padding: 16, marginLeft: 8, alignItems: 'center' }}
-        >
-          <ChartIcon size={24} color={colors.accent} />
-          <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '600', fontSize: 14, textAlign: 'center' }}>View Stats</Text>
-        </TouchableOpacity>
-      </View>
-    </View>
-  );
 
   const BottomNavigation = () => (
     <View style={{ backgroundColor: colors.cardBackground, paddingHorizontal: 24, paddingVertical: 16, borderTopWidth: 1, borderTopColor: colors.border }}>
@@ -358,8 +442,7 @@ export default function Progress() {
       <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
         <ProgressStats />
         <GoalProgress />
-        <RecentActivity />
-        <QuickActions />
+        <ActivityAndActions />
       </ScrollView>
       
       <BottomNavigation />

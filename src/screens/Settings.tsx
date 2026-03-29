@@ -6,58 +6,72 @@ import { useAppStore } from '../store/useAppStore';
 import { useTrainingStore } from '../store/useTrainingStore';
 import { useDarkModeStore } from '../store/useDarkModeStore';
 import { deleteUser } from 'firebase/auth';
-import { firebaseAuth } from '../utils/firebase';
-import { notificationService } from '../utils/notifications';
-import * as Notifications from 'expo-notifications';
+import { firebaseAuth, db } from '../utils/firebase';
+import { collection, query, where, getDocs, writeBatch, doc, deleteDoc } from 'firebase/firestore';
 import * as ImagePicker from 'expo-image-picker';
+import * as StoreReview from 'expo-store-review';
+import { notificationService } from '../utils/notifications';
+import Constants from 'expo-constants';
 import { Svg, Path, Circle, Rect, Line } from 'react-native-svg';
 
 export default function Settings() {
   const navigation = useNavigation<any>();
   const { user, signOutUser } = useAuthStore();
-  const { profile, isPremium, userName: storeUserName, setUserName: setStoreUserName, userImage: storeUserImage, setUserImage: setStoreUserImage, loadUserData, saveUserData } = useAppStore();
+  const { 
+    profile, 
+    isPremium, 
+    notificationsEnabled, 
+    notificationHour, 
+    notificationMinute,
+    setNotificationsEnabled,
+    userName: storeUserName, 
+    setUserName: setStoreUserName, 
+    userImage: storeUserImage, 
+    setUserImage: setStoreUserImage, 
+    loadUserData, 
+    saveUserData 
+  } = useAppStore();
   const { userStats } = useTrainingStore();
   const { isDarkMode, setDarkMode } = useDarkModeStore();
   const [isEditingName, setIsEditingName] = React.useState(false);
   const [userName, setUserName] = React.useState(storeUserName || user?.displayName || 'Your name');
   const [userImage, setUserImage] = React.useState(storeUserImage);
-  
-  // Notifications toggle state - this is OUR preference, not system permission
-  const [notificationsEnabled, setNotificationsEnabled] = React.useState(false);
-  const [notificationTime, setNotificationTime] = React.useState({ hour: 18, minute: 0 });
-
-  const initializeNotifications = async () => {
-    try {
-      await notificationService.initialize();
-      
-      // Check if we have scheduled notifications (our preference)
-      const hasScheduledNotifications = (await notificationService.getScheduledNotifications()).length > 0;
-      
-      // Set our preference based on whether we have scheduled notifications
-      setNotificationsEnabled(hasScheduledNotifications);
-      console.log('🔔 Initial state - hasScheduledNotifications:', hasScheduledNotifications, 'enabled:', hasScheduledNotifications);
-    } catch (error) {
-      console.error('Error initializing notifications:', error);
-    }
-  };
 
   useFocusEffect(React.useCallback(() => {
-    console.log('✅ Settings');
-    
-    initializeNotifications();
-    
-    // Load user data from Firebase if user is logged in
-    if (user?.uid) {
-      loadUserData(user.uid);
-    }
-    
-    // Update local state with store values
+    // Update local state with store values (no Firebase calls)
     setUserName(storeUserName || 'Your name');
     setUserImage(storeUserImage);
-    
     return undefined;
-  }, [initializeNotifications, storeUserName, storeUserImage, user?.uid, loadUserData]));
+  }, [storeUserName, storeUserImage]));
 
+  const handleToggleTrainingReminders = async (value: boolean) => {
+    // Update preference first so UI feels instant
+    setNotificationsEnabled(value);
+
+    if (!isPremium) {
+      // Training reminders are a premium feature
+      Alert.alert(
+        'Premium feature',
+        'Daily training reminders are available for premium members.'
+      );
+      return;
+    }
+
+    try {
+      if (value) {
+        // Enable daily reminder at the stored time
+        await notificationService.initialize();
+        await notificationService.scheduleDailyReminder(notificationHour, notificationMinute);
+        console.log('✅ Training reminders enabled');
+      } else {
+        // Disable only training reminders (keep trial reminders)
+        await notificationService.cancelTrainingReminders();
+        console.log('✅ Training reminders disabled');
+      }
+    } catch (error) {
+      console.error('Error toggling training reminders:', error);
+    }
+  };
 
 
 
@@ -82,6 +96,11 @@ export default function Settings() {
   };
 
   const colors = getThemeColors();
+
+  const getDayName = () => {
+    const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    return days[new Date().getDay()];
+  };
 
   const Header = () => (
     <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 24, paddingTop: 60, paddingBottom: 20 }}>
@@ -161,19 +180,34 @@ export default function Settings() {
     Linking.openURL(url);
   };
 
-  const handleRateApp = () => {
-    const url = Platform.OS === 'ios' 
-      ? 'https://apps.apple.com/app/court-ai/id123456789' // Replace with actual App Store URL
-      : 'https://play.google.com/store/apps/details?id=com.noamtzur.courtai';
+  const handleRateApp = async () => {
+    try {
+      // אם המכשיר תומך בפופ־אפ דירוג בתוך האפליקציה
+      const hasAction = await (StoreReview as any).hasAction?.();
+
+      if (hasAction) {
+        await StoreReview.requestReview();
+        return;
+      }
+    } catch (error) {
+      console.warn('StoreReview error, falling back to store URL', error);
+    }
+
+    // fallback – לפתוח את עמוד האפליקציה בחנות
+    const url =
+      Platform.OS === 'ios'
+        ? 'https://apps.apple.com/app/id6753168199'
+        : 'https://play.google.com/store/apps/details?id=com.noamtzur.courtai';
+
     Linking.openURL(url);
   };
 
   const handleTermsOfService = () => {
-    Linking.openURL('https://courtai.info/Terms');
+    Linking.openURL('https://www.courtai.live/terms');
   };
 
   const handlePrivacyPolicy = () => {
-    Linking.openURL('https://courtai.info/Privacy');
+    Linking.openURL('https://www.courtai.live/privacy');
   };
 
   const handleSignOut = () => {
@@ -190,7 +224,7 @@ export default function Settings() {
               await signOutUser();
               // Reset app store to clear user data
               useAppStore.getState().reset();
-              navigation.navigate('Main');
+              navigation.replace('Main');
             } catch (error) {
               Alert.alert('Error', 'Failed to sign out. Please try again.');
             }
@@ -205,7 +239,7 @@ export default function Settings() {
       await signOutUser();
       // Reset app store to clear user data
       useAppStore.getState().reset();
-      navigation.navigate('Main');
+      navigation.replace('Main');
     } catch (error) {
       Alert.alert('Error', 'Failed to sign out. Please try again.');
     }
@@ -224,31 +258,49 @@ export default function Settings() {
             try {
               console.log('Starting account deletion process...');
               
-              // First, delete all local data immediately
+              // Delete remote Firestore data first
+              const authUser = firebaseAuth.currentUser;
+              const uid = authUser?.uid;
+              if (uid) {
+                console.log('Deleting Firestore data for uid:', uid);
+                const batch = writeBatch(db);
+                // Delete user document
+                batch.delete(doc(db, 'users', uid));
+                // Delete workouts owned by user
+                const workoutsSnap = await getDocs(query(collection(db, 'workouts'), where('userId', '==', uid)));
+                workoutsSnap.forEach(d => batch.delete(d.ref));
+                // Delete drill progress owned by user
+                const drillsSnap = await getDocs(query(collection(db, 'drillProgress'), where('userId', '==', uid)));
+                drillsSnap.forEach(d => batch.delete(d.ref));
+                await batch.commit();
+                console.log('✅ Firestore user data deleted');
+              }
+
+              // Attempt to delete Firebase Auth user (may require recent login)
+              if (firebaseAuth.currentUser) {
+                try {
+                  console.log('Attempting to delete Firebase Auth user...');
+                  await deleteUser(firebaseAuth.currentUser);
+                  console.log('✅ Firebase Auth user deleted');
+                } catch (firebaseError: any) {
+                  if (firebaseError?.code === 'auth/requires-recent-login') {
+                    // Silent fallback: keep data deletion only, no extra alert to user
+                    console.warn('Delete requires recent login. Proceeding with data deletion only.');
+                  } else {
+                    console.warn('Auth delete failed:', firebaseError?.message);
+                  }
+                }
+              }
+
+              // Clear local data and sign out
               console.log('Clearing all local data...');
               useAppStore.getState().reset();
               useTrainingStore.getState().reset();
-              
-              // Try to delete from Firebase, but don't block if it fails
-              if (firebaseAuth.currentUser) {
-                try {
-                  console.log('Attempting to delete Firebase account...');
-                  await deleteUser(firebaseAuth.currentUser);
-                  console.log('Firebase account deleted successfully');
-                } catch (firebaseError: any) {
-                  console.log('Firebase deletion failed, but continuing with local deletion:', firebaseError.message);
-                  // Don't show error to user - we've already cleared local data
-                }
-              }
-              
-              // Sign out and navigate regardless of Firebase result
               console.log('Signing out user...');
               await signOutUser();
-              
-              // Use replace instead of navigate to ensure we go to Main
+
               navigation.replace('Main');
-              
-              Alert.alert('Success', 'Your account and all data have been deleted successfully.');
+              Alert.alert('Success', 'Your account data has been removed.');
             } catch (error: any) {
               console.error('Delete account error:', error);
               
@@ -291,7 +343,7 @@ export default function Settings() {
     
     return (
       <View style={{ marginHorizontal: 24, marginBottom: 24 }}>
-        <View style={{ backgroundColor: colors.cardBackground, borderRadius: 16, padding: 20, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 8, elevation: 4 }}>
+        <View style={{ backgroundColor: colors.cardBackground, borderRadius: 16, padding: 20, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 8, elevation: 4, borderWidth: 2, borderColor: colors.accent }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 16 }}>
             <TouchableOpacity onPress={handleImagePicker} style={{ width: 60, height: 60, borderRadius: 30, backgroundColor: '#F3F4F6', alignItems: 'center', justifyContent: 'center', marginRight: 16, position: 'relative' }}>
               {userImage ? (
@@ -328,23 +380,12 @@ export default function Settings() {
             </View>
             <View style={{ width: 1, height: 30, backgroundColor: colors.border }} />
             <View style={{ flex: 1, alignItems: 'center' }}>
-              <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '900', fontSize: 20 }}>{Math.round((userStats?.totalTimeSpent || 0) / 60 * 10) / 10}h</Text>
-              <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 12 }}>Total Time</Text>
+              <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '900', fontSize: 20 }}>{getDayName()}</Text>
+              <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 12 }}>Day</Text>
             </View>
           </View>
           
-          {planStats.weeklyWorkouts > 0 && (
-            <View style={{ marginTop: 16, paddingTop: 16, borderTopWidth: 1, borderTopColor: colors.border }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 14 }}>Weekly Plan</Text>
-                <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '600', fontSize: 14 }}>{planStats.weeklyWorkouts} workouts</Text>
-              </View>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 }}>
-                <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 14 }}>Plan Adherence</Text>
-                <Text allowFontScaling={false} style={{ color: colors.accent, fontWeight: '600', fontSize: 14 }}>{planStats.planAdherence}%</Text>
-              </View>
-            </View>
-          )}
+          {/* Weekly Plan removed as requested */}
         </View>
       </View>
     );
@@ -381,50 +422,64 @@ export default function Settings() {
     </View>
   );
 
+  // SVG Icon Components for consistent navigation
+  const HomeIcon = ({ size = 20, color = colors.accent }) => (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" stroke={color} strokeWidth="2"/>
+      <Path d="M9 22V12h6v10" stroke={color} strokeWidth="2"/>
+    </Svg>
+  );
+
+  const ChartIcon = ({ size = 20, color = colors.accent }) => (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M18 20V10" stroke={color} strokeWidth="2"/>
+      <Path d="M12 20V4" stroke={color} strokeWidth="2"/>
+      <Path d="M6 20v-6" stroke={color} strokeWidth="2"/>
+    </Svg>
+  );
+
+  const PlanIcon = ({ size = 20, color = colors.accent }) => (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" stroke={color} strokeWidth="2"/>
+      <Path d="M14 2v6h6" stroke={color} strokeWidth="2"/>
+      <Path d="M16 13H8" stroke={color} strokeWidth="2"/>
+      <Path d="M16 17H8" stroke={color} strokeWidth="2"/>
+      <Path d="M10 9H8" stroke={color} strokeWidth="2"/>
+    </Svg>
+  );
+
+  const SettingsIcon = ({ size = 20, color = colors.accent }) => (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Circle cx="12" cy="12" r="3" stroke={color} strokeWidth="2"/>
+      <Path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1 1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" stroke={color} strokeWidth="2"/>
+    </Svg>
+  );
+
   const BottomNavigation = () => (
     <View style={{ backgroundColor: colors.cardBackground, paddingHorizontal: 24, paddingVertical: 16, borderTopWidth: 1, borderTopColor: colors.border }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
         <TouchableOpacity onPress={() => navigation.navigate('Home')} style={{ alignItems: 'center', flex: 1 }}>
-          <Svg width="20" height="20" viewBox="0 0 24 24" fill="none" style={{ marginBottom: 4 }}>
-            <Path d="M3 9L12 2L21 9V20C21 20.5304 20.7893 21.0391 20.4142 21.4142C20.0391 21.7893 19.5304 22 19 22H5C4.46957 22 3.96086 21.7893 3.58579 21.4142C3.21071 21.0391 3 20.5304 3 20V9Z" stroke={colors.secondaryText} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-            <Path d="M9 22V12H15V22" stroke={colors.secondaryText} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-          </Svg>
+          <HomeIcon size={20} color={colors.secondaryText} />
           <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 12 }}>Home</Text>
         </TouchableOpacity>
         
         <TouchableOpacity onPress={() => navigation.navigate('Progress')} style={{ alignItems: 'center', flex: 1 }}>
-          <Svg width="20" height="20" viewBox="0 0 24 24" fill="none" style={{ marginBottom: 4 }}>
-            <Path d="M18 20V10" stroke={colors.secondaryText} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-            <Path d="M12 20V4" stroke={colors.secondaryText} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-            <Path d="M6 20V14" stroke={colors.secondaryText} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-          </Svg>
+          <ChartIcon size={20} color={colors.secondaryText} />
           <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 12 }}>Progress</Text>
         </TouchableOpacity>
         
         <TouchableOpacity onPress={() => navigation.navigate('YourPlan')} style={{ alignItems: 'center', flex: 1 }}>
-          <Svg width="20" height="20" viewBox="0 0 24 24" fill="none" style={{ marginBottom: 4 }}>
-            <Path d="M14 2H6C5.46957 2 4.96086 2.21071 4.58579 2.58579C4.21071 2.96086 4 3.46957 4 4V20C4 20.5304 4.21071 21.0391 4.58579 21.4142C4.96086 21.7893 5.46957 22 6 22H18C18.5304 22 19.0391 21.7893 19.4142 21.4142C19.7893 21.0391 20 20.5304 20 20V8L14 2Z" stroke={colors.secondaryText} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-            <Path d="M14 2V8H20" stroke={colors.secondaryText} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-            <Path d="M16 13H8" stroke={colors.secondaryText} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-            <Path d="M16 17H8" stroke={colors.secondaryText} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-            <Path d="M10 9H8" stroke={colors.secondaryText} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-          </Svg>
+          <PlanIcon size={20} color={colors.secondaryText} />
           <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 12 }}>Your Plan</Text>
         </TouchableOpacity>
         
         <TouchableOpacity style={{ alignItems: 'center', flex: 1 }}>
-          <Svg width="20" height="20" viewBox="0 0 24 24" fill="none" style={{ marginBottom: 4 }}>
-            <Circle cx="12" cy="12" r="3" stroke={colors.accent} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-            <Path d="M19.4 15C19.2669 15.3016 19.2272 15.6362 19.286 15.9606C19.3448 16.285 19.4995 16.5843 19.73 16.82L19.79 16.88C19.976 17.0657 20.1235 17.2863 20.2241 17.5291C20.3248 17.7719 20.3766 18.0322 20.3766 18.295C20.3766 18.5578 20.3248 18.8181 20.2241 19.0609C20.1235 19.3037 19.976 19.5243 19.79 19.71C19.6043 19.896 19.3837 20.0435 19.1409 20.1441C18.8981 20.2448 18.6378 20.2966 18.375 20.2966C18.1122 20.2966 17.8519 20.2448 17.6091 20.1441C17.3663 20.0435 17.1457 19.896 16.96 19.71L16.9 19.65C16.6643 19.4195 16.365 19.2648 16.0406 19.206C15.7162 19.1472 15.3816 19.1869 15.08 19.32C14.7842 19.4468 14.532 19.6572 14.3543 19.9255C14.1766 20.1938 14.0813 20.5082 14.08 20.83V21C14.08 21.5304 13.8693 22.0391 13.4942 22.4142C13.1191 22.7893 12.6104 23 12.08 23C11.5496 23 11.0409 22.7893 10.6658 22.4142C10.2907 22.0391 10.08 21.5304 10.08 21V20.91C10.0723 20.579 9.96512 20.2573 9.77251 19.9887C9.5799 19.7201 9.31074 19.5146 9 19.4C8.69838 19.2669 8.36381 19.2272 8.03941 19.286C7.71502 19.3448 7.41568 19.4995 7.18 19.73L7.12 19.79C6.93425 19.976 6.71368 20.1235 6.47088 20.2241C6.22808 20.3248 5.96783 20.3766 5.705 20.3766C5.44217 20.3766 5.18192 20.3248 4.93912 20.2241C4.69632 20.1235 4.47575 19.976 4.29 19.79C4.10405 19.6043 3.95653 19.3837 3.85588 19.1409C3.75523 18.8981 3.70343 18.6378 3.70343 18.375C3.70343 18.1122 3.75523 17.8519 3.85588 17.6091C3.95653 17.3663 4.10405 17.1457 4.29 16.96L4.35 16.9C4.58054 16.6643 4.73519 16.365 4.794 16.0406C4.85282 15.7162 4.81312 15.3816 4.68 15.08C4.55324 14.7842 4.34276 14.532 4.07447 14.3543C3.80618 14.1766 3.49179 14.0813 3.17 14.08H3C2.46957 14.08 1.96086 13.8693 1.58579 13.4942C1.21071 13.1191 1 12.6104 1 12.08C1 11.5496 1.21071 11.0409 1.58579 10.6658C1.96086 10.2907 2.46957 10.08 3 10.08H3.09C3.42099 10.0723 3.742 9.96512 4.01062 9.77251C4.27925 9.5799 4.48485 9.31074 4.6 9C4.73312 8.69838 4.77282 8.36381 4.714 8.03941C4.65519 7.71502 4.50054 7.41568 4.27 7.18L4.21 7.12C4.02405 6.93425 3.87653 6.71368 3.77588 6.47088C3.67523 6.22808 3.62343 5.96783 3.62343 5.705C3.62343 5.44217 3.67523 5.18192 3.77588 4.93912C3.87653 4.69632 4.02405 4.47575 4.21 4.29C4.39575 4.10405 4.61632 3.95653 4.85912 3.85588C5.10192 3.75523 5.36217 3.70343 5.625 3.70343C5.88783 3.70343 6.14808 3.75523 6.39088 3.85588C6.63368 3.95653 6.85425 4.10405 7.04 4.29L7.1 4.35C7.33568 4.58054 7.63502 4.73519 7.95941 4.794C8.28381 4.85282 8.61838 4.81312 8.92 4.68H9C9.29577 4.55324 9.54802 4.34276 9.72569 4.07447C9.90337 3.80618 9.99872 3.49179 10 3.17V3C10 2.46957 10.2107 1.96086 10.5858 1.58579C10.9609 1.21071 11.4696 1 12 1C12.5304 1 13.0391 1.21071 13.4142 1.58579C13.7893 1.96086 14 2.46957 14 3V3.09C14.0013 3.41179 14.0966 3.72618 14.2743 3.99447C14.452 4.26276 14.7042 4.47324 15 4.6C15.3016 4.73312 15.6362 4.77282 15.9606 4.714C16.285 4.65519 16.5843 4.50054 16.82 4.27L16.88 4.21C17.0657 4.02405 17.2863 3.87653 17.5291 3.77588C17.7719 3.67523 18.0322 3.62343 18.295 3.62343C18.5578 3.62343 18.8181 3.67523 19.0609 3.77588C19.3037 3.87653 19.5243 4.02405 19.71 4.21C19.896 4.39575 20.0435 4.61632 20.1441 4.85912C20.2448 5.10192 20.2966 5.36217 20.2966 5.625C20.2966 5.88783 20.2448 6.14808 20.1441 6.39088C20.0435 6.63368 19.896 6.85425 19.71 7.04L19.65 7.1C19.4195 7.33568 19.2648 7.63502 19.206 7.95941C19.1472 8.28381 19.1869 8.61838 19.32 8.92V9C19.4468 9.29577 19.6572 9.54802 19.9255 9.72569C20.1938 9.90337 20.5082 9.99872 20.83 10H21C21.5304 10 22.0391 10.2107 22.4142 10.5858C22.7893 10.9609 23 11.4696 23 12C23 12.5304 22.7893 13.0391 22.4142 13.4142C22.0391 13.7893 21.5304 14 21 14H20.91C20.5882 14.0013 20.2738 14.0966 20.0055 14.2743C19.7372 14.452 19.5268 14.7042 19.4 15Z" stroke={colors.accent} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-          </Svg>
+          <SettingsIcon size={20} color={colors.accent} />
           <Text allowFontScaling={false} style={{ color: colors.accent, fontSize: 12, fontWeight: '600' }}>Settings</Text>
         </TouchableOpacity>
         
         <TouchableOpacity onPress={() => navigation.navigate('Training')} style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center', marginLeft: 16 }}>
-          <Svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-            <Path d="M12 5V19" stroke="#1A1A1A" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-            <Path d="M5 12H19" stroke="#1A1A1A" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-          </Svg>
+          <Text allowFontScaling={false} style={{ color: '#1A1A1A', fontSize: 20, fontWeight: '600' }}>+</Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -464,6 +519,26 @@ export default function Settings() {
             title="Sign Out"
             subtitle="Sign out of your account"
             onPress={handleLogout}
+          />
+        </SettingsSection>
+
+        <SettingsSection title="Notifications">
+          <SettingsItem
+            icon={
+              <Svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+                <Path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" stroke={colors.accent} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+                <Path d="M13.73 21a2 2 0 0 1-3.46 0" stroke={colors.accent} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+              </Svg>
+            }
+            title="Training reminders"
+            subtitle={isPremium ? "Gentle daily reminders to keep you on track" : "Available for premium members"}
+            rightElement={
+              <Switch
+                value={notificationsEnabled}
+                onValueChange={handleToggleTrainingReminders}
+              />
+            }
+            showArrow={false}
           />
         </SettingsSection>
 
@@ -525,14 +600,24 @@ export default function Settings() {
               </Svg>
             }
             title="App Version"
-            subtitle="1.0.0 (4)"
+            subtitle={Constants.expoConfig?.version || "1.0.0"}
             showArrow={false}
           />
         </SettingsSection>
 
         <View style={{ marginHorizontal: 24, marginBottom: 40 }}>
-          <TouchableOpacity onPress={handleDeleteAccount} style={{ backgroundColor: isDarkMode ? '#7F1D1D' : '#FEF2F2', borderRadius: 12, padding: 16, alignItems: 'center' }}>
-            <Text allowFontScaling={false} style={{ color: '#DC2626', fontWeight: '600', fontSize: 16 }}>Delete Account</Text>
+          <TouchableOpacity 
+            onPress={handleDeleteAccount} 
+            style={{ 
+              backgroundColor: colors.cardBackground, 
+              borderRadius: 12, 
+              padding: 16, 
+              alignItems: 'center',
+              borderWidth: 2,
+              borderColor: '#DC2626' 
+            }}
+          >
+            <Text allowFontScaling={false} style={{ color: '#DC2626', fontWeight: '800', fontSize: 16 }}>Delete Account</Text>
           </TouchableOpacity>
         </View>
       </ScrollView>

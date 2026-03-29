@@ -118,14 +118,18 @@ export default function PaywallStep3() {
       if ((res as any).ok) {
         // Update premium status in store
         useAppStore.getState().purchasePremium();
-        
-        // Schedule notifications for premium users
-        try {
-          await notificationService.initialize();
-          await notificationService.scheduleDailyReminder(18, 0); // 6 PM daily
-          console.log('Daily reminders scheduled for premium user');
-        } catch (error) {
-          console.error('Error scheduling notifications:', error);
+
+        // Only yearly plan gets 3-day free trial reminder
+        if (period === 'yearly') {
+          try {
+            // Ensure notifications are initialized (in case user skipped Step2 or app restarted)
+            await notificationService.initialize();
+            const trialStartDate = new Date(); // trial starts at purchase time
+            await notificationService.scheduleTrialReminder(trialStartDate);
+            console.log('✅ Yearly trial reminder scheduled from PaywallStep3');
+          } catch (error) {
+            console.error('Error scheduling yearly trial reminder:', error);
+          }
         }
         
         Alert.alert('Success', 'Your subscription is active.', [
@@ -142,7 +146,7 @@ export default function PaywallStep3() {
   const openPrivacyPolicy = async () => {
     try {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      await Linking.openURL('https://courtai.info/Privacy');
+      await Linking.openURL('https://www.courtai.live/privacy');
     } catch (error) {
       console.error('Failed to open Privacy Policy:', error);
     }
@@ -151,7 +155,7 @@ export default function PaywallStep3() {
   const openTermsOfService = async () => {
     try {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      await Linking.openURL('https://courtai.info/Terms');
+      await Linking.openURL('https://www.courtai.live/terms');
     } catch (error) {
       console.error('Failed to open Terms of Service:', error);
     }

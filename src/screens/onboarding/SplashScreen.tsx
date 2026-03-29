@@ -1,14 +1,18 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { View, Text, Image } from 'react-native';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useAppStore } from '../../store/useAppStore';
+import { firebaseAuth, db } from '../../utils/firebase';
+import { doc, getDoc } from 'firebase/firestore';
 import { I18nManager } from 'react-native';
 
 export default function SplashScreen() {
   const navigation = useNavigation<any>();
   const { user, isLoading } = useAuthStore();
   const { isPremium } = useAppStore();
+  const hasNavigatedRef = useRef(false);
+  const pendingTimerRef = useRef<any>(null);
 
   useFocusEffect(React.useCallback(() => {
     console.log('✅ SplashScreen');
@@ -22,37 +26,62 @@ export default function SplashScreen() {
         console.log('Auth still loading, waiting...');
         return;
       }
-      
-      console.log('Auth initialized, checking user state...');
-      console.log('User:', user ? 'Logged in' : 'Not logged in');
-      console.log('isPremium:', isPremium);
-      
-      // Add a small delay to ensure all state is properly set
-      const t = setTimeout(() => {
-        if (user) {
-          // User is logged in - check premium status
-          console.log('User logged in, checking premium status...');
-          
-          if (isPremium) {
-            // User has premium - go to Home
-            console.log('User has premium, navigating to Home');
-            navigation.replace('Home');
-          } else {
-            // User is logged in but no premium - go to Paywall
-            console.log('User logged in but no premium, navigating to Paywall');
-            navigation.replace('Paywall');
-          }
-        } else {
-          // User is not logged in - go to Onboarding
-          console.log('User not logged in, navigating to Main');
-          navigation.replace('Main');
+
+      const startedAt = Date.now();
+      const minSplashMs = 700; // ensure splash is visible ~0.7s
+      const navigateWithMinimumDelay = (route: string) => {
+        if (hasNavigatedRef.current) return;
+        const elapsed = Date.now() - startedAt;
+        const remaining = Math.max(0, minSplashMs - elapsed);
+        if (pendingTimerRef.current) {
+          clearTimeout(pendingTimerRef.current);
         }
-      }, 500); // Reduced delay but still give time for state to settle
-      
-      return () => clearTimeout(t);
+        pendingTimerRef.current = setTimeout(() => {
+          if (hasNavigatedRef.current) return;
+          hasNavigatedRef.current = true;
+          navigation.replace(route);
+        }, remaining);
+      };
+
+      console.log('Auth initialized, checking user state...');
+      const authUser = user || firebaseAuth.currentUser;
+      console.log('User:', authUser ? 'Logged in' : 'Not logged in');
+      console.log('isPremium (store):', isPremium);
+
+      if (!authUser) {
+        console.log('User not logged in, navigating to Main');
+        navigateWithMinimumDelay('Main');
+        return;
+      }
+
+      // If user is logged in, confirm premium from Firestore to avoid stale store state
+      let premium = isPremium;
+      try {
+        const snap = await getDoc(doc(db, 'users', authUser.uid));
+        if (snap.exists()) {
+          const data = snap.data();
+          if (typeof data.isPremium === 'boolean') premium = data.isPremium;
+        }
+      } catch (e) {
+        console.warn('Failed to confirm premium from Firestore, using store value');
+      }
+
+      if (premium) {
+        console.log('Premium active → Home');
+        navigateWithMinimumDelay('Home');
+      } else {
+        console.log('Logged in without premium → Paywall');
+        navigateWithMinimumDelay('Paywall');
+      }
     };
 
     checkUserState();
+    return () => {
+      if (pendingTimerRef.current) {
+        clearTimeout(pendingTimerRef.current);
+        pendingTimerRef.current = null;
+      }
+    };
   }, [user, isPremium, isLoading, navigation]);
 
   return (

@@ -4,6 +4,8 @@ import { View, StatusBar, Text, TouchableOpacity, ScrollView, Animated, Dimensio
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { useAppStore } from '../../store/useAppStore';
 import { generatePersonalizedPlan, UserProfile, TrainingPlan } from '../../utils/planEngine';
+import { firebaseAuth, db } from '../../utils/firebase';
+import { doc, setDoc, updateDoc } from 'firebase/firestore';
 import Svg, { Path, Circle, Rect } from 'react-native-svg';
 import * as Haptics from 'expo-haptics';
 
@@ -77,23 +79,30 @@ export default function Final() {
     console.log('Profile from store:', profile);
     console.log('AgeGroup from store:', ageGroup);
     
-    // Generate plan based on REAL onboarding answers from store
-    // Same plan as in calculation.tsx
-    const userProfile: UserProfile = {
-      goal: profile?.goal || 'improve_shooting',
-      position: profile?.position || 'guard',
-      commitmentPerWeek: profile?.commitmentPerWeek || '3-4',
-      ageGroup: ageGroup || 'A13_16',
-      heightRange: profile?.heightRange || '5_8_to_6_2',
-      weightRange: profile?.weightRange || '140_to_180',
-      painPoint: profile?.painPoint || 'miss_open_shots',
-      obstacle: 'motivation' // Default obstacle
-    };
+    // Get the plan that was already generated in calculation.tsx
+    const { trainingPlan } = useAppStore.getState();
     
-    console.log('🎯 Creating final plan with profile:', userProfile);
-    const plan = generatePersonalizedPlan(userProfile);
-    setGeneratedPlan(plan);
-    console.log('🎯 Final plan:', plan);
+    if (trainingPlan) {
+      console.log('🎯 Using existing plan from store:', trainingPlan);
+      setGeneratedPlan(trainingPlan);
+    } else {
+      // Fallback: generate plan if not in store
+      const userProfile: UserProfile = {
+        goal: profile?.goal || 'improve_shooting',
+        position: profile?.position || 'guard',
+        commitmentPerWeek: profile?.commitmentPerWeek || '3-4',
+        ageGroup: ageGroup || 'A13_16',
+        heightRange: profile?.heightRange || '5_8_to_6_2',
+        weightRange: profile?.weightRange || '140_to_180',
+        painPoint: profile?.painPoint || 'miss_open_shots',
+        obstacle: 'motivation'
+      };
+      
+      console.log('🎯 Creating fallback plan with profile:', userProfile);
+      const plan = generatePersonalizedPlan(userProfile);
+      setGeneratedPlan(plan);
+      console.log('🎯 Fallback plan:', plan);
+    }
     
     // Start animations
     Animated.parallel([
@@ -117,6 +126,52 @@ export default function Final() {
     
     return undefined;
   }, [profile, ageGroup]));
+
+  const savePlanToFirebase = async () => {
+    try {
+      const user = firebaseAuth.currentUser;
+      if (!user) {
+        console.log('🎯 No user logged in, plan will be saved after signup');
+        return;
+      }
+
+      if (!generatedPlan) {
+        console.log('🎯 No plan to save');
+        return;
+      }
+
+      console.log('🎯 Saving plan to Firebase for user:', user.uid);
+      
+      // Save the complete plan to Firebase
+      const userRef = doc(db, 'users', user.uid);
+      await updateDoc(userRef, {
+        trainingPlan: generatedPlan,
+        profile: profile,
+        ageGroup: ageGroup,
+        updatedAt: new Date().toISOString()
+      });
+      
+      console.log('🎯 Plan saved to Firebase successfully');
+    } catch (error) {
+      console.error('🎯 Error saving plan to Firebase:', error);
+    }
+  };
+
+  // Function to save plan after successful signup
+  const savePlanAfterSignup = async () => {
+    try {
+      const user = firebaseAuth.currentUser;
+      if (!user || !generatedPlan) {
+        console.log('🎯 No user or plan to save after signup');
+        return;
+      }
+
+      const { savePlanAfterSignup } = useAppStore.getState();
+      await savePlanAfterSignup(user.uid, generatedPlan, profile, ageGroup);
+    } catch (error) {
+      console.error('🎯 Error saving plan after signup:', error);
+    }
+  };
 
   const HeaderBack = () => (
     <TouchableOpacity onPress={() => navigation.navigate('Calculation')} activeOpacity={0.8} style={{ position: 'absolute', left: 16, top: 60, width: 32, height: 32, borderRadius: 16, backgroundColor: 'rgba(255, 255, 255, 0.05)', borderWidth: 0, alignItems: 'center', justifyContent: 'center', zIndex: 10 }}>
@@ -268,7 +323,7 @@ export default function Final() {
               
               {/* Unique Combination - Highlighted */}
               <View style={{ backgroundColor: '#D4AF37', borderRadius: 12, padding: 16, borderWidth: 2, borderColor: '#B8860B' }}>
-                <Text allowFontScaling={false} style={{ color: '#1A1A1A', fontSize: 16, fontWeight: '800', textAlign: 'center', marginBottom: 4 }}>🔥 1 in 1,000</Text>
+                <Text allowFontScaling={false} style={{ color: '#1A1A1A', fontSize: 16, fontWeight: '800', textAlign: 'center', marginBottom: 4 }}>🔥 1 in 1,000,000</Text>
                 <Text allowFontScaling={false} style={{ color: '#1A1A1A', fontSize: 12, fontWeight: '600', textAlign: 'center' }}>This plan is literally built for YOU!</Text>
               </View>
             </View>
@@ -380,6 +435,10 @@ export default function Final() {
           <TouchableOpacity 
             onPress={async () => {
               await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+              
+              // Save plan to Firebase before navigating
+              await savePlanToFirebase();
+              
               navigation.navigate('Signup');
             }} 
             activeOpacity={0.8} 

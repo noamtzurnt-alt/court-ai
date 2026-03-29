@@ -12,7 +12,7 @@ import LogoHeader from '../components/LogoHeader';
 export default function Profile() {
   const navigation = useNavigation<any>();
   const { profile, ageGroup, setAgeGroup, setPosition, setGoal, setHeightRange, setGender, createProfile, isPremium, userName: storeUserName, setUserName: setStoreUserName, userImage: storeUserImage, setUserImage: setStoreUserImage, loadUserData, saveUserData } = useAppStore();
-  const { userStats, achievements, initialize } = useTrainingStore();
+  const { userStats, initialize, workoutHistory } = useTrainingStore();
   const { isDarkMode } = useDarkModeStore();
   const { user } = useAuthStore();
   const [isEditing, setIsEditing] = React.useState(false);
@@ -26,28 +26,33 @@ export default function Profile() {
     gender: 'Not specified'
   });
   const [forceUpdate, setForceUpdate] = React.useState(0);
+  const userNameInputRef = React.useRef<TextInput | null>(null);
+  const profileScrollRef = React.useRef<ScrollView | null>(null);
 
   useFocusEffect(React.useCallback(() => {
     console.log('✅ Profile');
     
-    initialize();
-    
-    // Load user data from Firebase if user is logged in
-    if (user?.uid) {
-      loadUserData(user.uid);
+    // Sync local state from store only when not editing (avoid keyboard flicker)
+    if (!isEditing) {
+      setUserName(storeUserName || 'Your name');
+      setUserImage(storeUserImage);
     }
-    
-    // Create profile if it doesn't exist
-    if (!profile) {
-      createProfile();
-    }
-    
-    // Update local state with store values
-    setUserName(storeUserName || 'Your name');
-    setUserImage(storeUserImage);
     
     return undefined;
-  }, [initialize, profile, isPremium, navigation, storeUserName, storeUserImage, user?.uid, loadUserData]));
+  }, [storeUserName, storeUserImage, isEditing]));
+
+  // Update tempProfile when profile data is loaded
+  React.useEffect(() => {
+    if (profile) {
+      setTempProfile({
+        ageGroup: ageGroup || '',
+        position: profile.position || '',
+        goal: profile.goal || '',
+        height: profile.heightRange || '',
+        gender: 'Not specified'
+      });
+    }
+  }, [profile, ageGroup]);
 
   const getThemeColors = () => {
     return isDarkMode ? {
@@ -71,43 +76,57 @@ export default function Profile() {
 
   const colors = getThemeColors();
 
-  // SVG Icon Components
-  const FireIcon = ({ size = 20, color = colors.accent }) => (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <Path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z" fill={color}/>
-      <Path d="M12 6c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z" fill="#FF6B35"/>
-    </Svg>
-  );
-
-  const TrophyIcon = ({ size = 20, color = colors.accent }) => (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <Path d="M6 9H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h2" stroke={color} strokeWidth="2"/>
-      <Path d="M18 9h2a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-2" stroke={color} strokeWidth="2"/>
-      <Path d="M4 11h16v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3z" stroke={color} strokeWidth="2"/>
-      <Path d="M10 14v6a2 2 0 0 0 2 2h0a2 2 0 0 0 2-2v-6" stroke={color} strokeWidth="2"/>
-    </Svg>
-  );
-
-  const StarIcon = ({ size = 20, color = colors.accent }) => (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <Path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" fill={color}/>
-    </Svg>
-  );
-
-  const ClockIcon = ({ size = 20, color = colors.accent }) => (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <Circle cx="12" cy="12" r="10" stroke={color} strokeWidth="2"/>
-      <Path d="M12 6v6l4 2" stroke={color} strokeWidth="2"/>
-    </Svg>
-  );
-
-  const TargetIcon = ({ size = 20, color = colors.accent }) => (
+  // SVG Icon Components (only those used in this screen)
+  const TargetIconTiny = ({ size = 20, color = colors.accent }) => (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
       <Circle cx="12" cy="12" r="10" stroke={color} strokeWidth="2"/>
       <Circle cx="12" cy="12" r="6" stroke={color} strokeWidth="1.5"/>
       <Circle cx="12" cy="12" r="2" fill={color}/>
     </Svg>
   );
+
+  const BasketballIconTiny = ({ size = 20, color = colors.accent }) => (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Circle cx="12" cy="12" r="10" stroke={color} strokeWidth="2"/>
+      <Path d="M12 2v20M2 12h20" stroke={color} strokeWidth="1.5"/>
+    </Svg>
+  );
+
+  const LightningIconTiny = ({ size = 20, color = colors.accent }) => (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M13 2L3 14h8l-2 8 12-14h-8l2-6z" fill={color}/>
+    </Svg>
+  );
+
+  const ShieldIconTiny = ({ size = 20, color = colors.accent }) => (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M12 2l9 4v6c0 5.5-3.9 10.7-9 12-5.1-1.3-9-6.5-9-12V6l9-4z" fill={color}/>
+    </Svg>
+  );
+
+  const MuscleIconTiny = ({ size = 20, color = colors.accent }) => (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M3 14c2 0 3-1 4-3s2-3 4-3 3 1 4 3 2 3 4 3v3c-2 0-3-1-4-3s-2-3-4-3-3 1-4 3-2 3-4 3v-3z" stroke={color} strokeWidth="2"/>
+    </Svg>
+  );
+
+  const renderGoalIcon = (goal?: string) => {
+    switch (goal) {
+      case 'improve_shooting':
+        return <TargetIconTiny size={20} color={colors.accent} />;
+      case 'better_layups':
+      case 'improve_ball_handling':
+        return <BasketballIconTiny size={20} color={colors.accent} />;
+      case 'develop_stepback':
+        return <LightningIconTiny size={20} color={colors.accent} />;
+      case 'improve_defense':
+        return <ShieldIconTiny size={20} color={colors.accent} />;
+      case 'become_more_athletic':
+        return <MuscleIconTiny size={20} color={colors.accent} />;
+      default:
+        return <TargetIconTiny size={20} color={colors.accent} />;
+    }
+  };
 
   const HomeIcon = ({ size = 20, color = colors.accent }) => (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
@@ -225,9 +244,28 @@ export default function Profile() {
     }
   };
 
-  const ProfileInfo = () => (
+  const commitUserName = React.useCallback(async () => {
+    const trimmed = (userName || '').trim();
+    if (trimmed && trimmed !== (storeUserName || '')) {
+      setStoreUserName(trimmed);
+      if (user?.uid) {
+        await saveUserData(user.uid);
+      }
+    }
+  }, [userName, storeUserName, setStoreUserName, saveUserData, user?.uid]);
+
+  const beginEditingName = React.useCallback(() => {
+    setIsEditing(true);
+    // Ensure input is visible and focused like Settings
+    requestAnimationFrame(() => {
+      try { profileScrollRef.current?.scrollTo({ y: 0, animated: true }); } catch {}
+      try { userNameInputRef.current?.focus(); } catch {}
+    });
+  }, []);
+
+  const renderProfileInfo = () => (
     <View style={{ marginHorizontal: 24, marginBottom: 24 }}>
-      <View style={{ backgroundColor: colors.cardBackground, borderRadius: 16, padding: 20, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 8, elevation: 4 }}>
+      <View style={{ backgroundColor: colors.cardBackground, borderRadius: 16, padding: 20, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 8, elevation: 4, borderWidth: 2, borderColor: colors.accent }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 20 }}>
           <TouchableOpacity onPress={pickImage} style={{ width: 60, height: 60, borderRadius: 30, backgroundColor: '#F3F4F6', alignItems: 'center', justifyContent: 'center', marginRight: 16, position: 'relative' }}>
             {userImage ? (
@@ -243,202 +281,138 @@ export default function Profile() {
           <View style={{ flex: 1 }}>
             {isEditing ? (
               <TextInput
+                ref={userNameInputRef}
                 value={userName}
-                onChangeText={async (text) => {
+                onChangeText={(text) => {
                   setUserName(text);
-                  setStoreUserName(text);
-                  // Save to Firebase
-                  if (user?.uid) {
-                    await saveUserData(user.uid);
-                  }
                 }}
+                onBlur={commitUserName}
+                onSubmitEditing={commitUserName}
+                returnKeyType="done"
+                blurOnSubmit={true}
+                autoCorrect={false}
                 style={{ color: colors.text, fontWeight: '900', fontSize: 18, borderBottomWidth: 1, borderBottomColor: colors.border }}
                 autoFocus
               />
             ) : (
               <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '900', fontSize: 18 }}>{userName}</Text>
             )}
-            <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 14, marginTop: 2 }}>Your basketball journey</Text>
+            <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 14, marginTop: 2 }}>
+              Keep going - small daily wins become big results.
+            </Text>
+            <View style={{ flexDirection: 'row', marginTop: 8 }}>
+              <View style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, backgroundColor: isPremium ? '#16A34A33' : '#64748B33', marginRight: 8 }}>
+                <Text allowFontScaling={false} style={{ color: isPremium ? '#16A34A' : '#94A3B8', fontWeight: '700', fontSize: 12 }}>
+                  {isPremium ? 'Premium' : 'Free Plan'}
+                </Text>
+              </View>
+            </View>
           </View>
-          <TouchableOpacity onPress={() => setIsEditing(!isEditing)} style={{ padding: 8 }}>
+          <TouchableOpacity onPress={async () => {
+            if (isEditing) {
+              await commitUserName();
+              setIsEditing(false);
+            } else {
+              beginEditingName();
+            }
+          }} style={{ padding: 8 }}>
             <Text allowFontScaling={false} style={{ color: colors.text, fontSize: 16 }}>✏️</Text>
           </TouchableOpacity>
         </View>
 
-        {isEditing ? (
-          <View>
-            <View style={{ marginBottom: 16 }}>
-              <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 12, marginBottom: 4 }}>Position</Text>
-              <TextInput
-                value={tempProfile.position}
-                onChangeText={(text) => setTempProfile({...tempProfile, position: text})}
-                style={{ borderBottomWidth: 1, borderBottomColor: '#E5E7EB', paddingVertical: 8, fontSize: 16 }}
-                placeholder="e.g., Point Guard, Shooting Guard"
-              />
-            </View>
-
-            <View style={{ marginBottom: 16 }}>
-              <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 12, marginBottom: 4 }}>Age Group</Text>
-              <TextInput
-                value={tempProfile.ageGroup}
-                onChangeText={(text) => setTempProfile({...tempProfile, ageGroup: text})}
-                style={{ borderBottomWidth: 1, borderBottomColor: '#E5E7EB', paddingVertical: 8, fontSize: 16 }}
-                placeholder="e.g., 16-18, 19-25"
-              />
-            </View>
-
-
-            <View style={{ marginBottom: 20 }}>
-              <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 12, marginBottom: 4 }}>Main Goal</Text>
-              <TextInput
-                value={tempProfile.goal}
-                onChangeText={(text) => setTempProfile({...tempProfile, goal: text})}
-                style={{ borderBottomWidth: 1, borderBottomColor: '#E5E7EB', paddingVertical: 8, fontSize: 16 }}
-                placeholder="e.g., Improve shooting, Better defense"
-              />
-            </View>
-
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-              <TouchableOpacity onPress={handleCancel} style={{ flex: 1, backgroundColor: colors.border, borderRadius: 8, padding: 12, marginRight: 8, alignItems: 'center' }}>
-                <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '600' }}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={handleSave} style={{ flex: 1, backgroundColor: colors.accent, borderRadius: 8, padding: 12, marginLeft: 8, alignItems: 'center' }}>
-                <Text allowFontScaling={false} style={{ color: '#1A1A1A', fontWeight: '600' }}>Save</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        ) : (
-          <View>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 }}>
-              <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 14 }}>Position</Text>
-              <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '600', fontSize: 14 }}>{profile?.position || 'Not set'}</Text>
-            </View>
-            
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 }}>
-              <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 14 }}>Age Group</Text>
-              <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '600', fontSize: 14 }}>{ageGroup || 'Not set'}</Text>
-            </View>
-            
-            
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 16 }}>
-              <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 14 }}>Main Goal</Text>
-              <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '600', fontSize: 14 }}>{profile?.goal || 'Not set'}</Text>
-            </View>
-          </View>
-        )}
+        {/* Note: while editing, we keep this section minimal (name only). */}
       </View>
     </View>
   );
 
-  const StatsOverview = () => {
-    // Get the user's training plan to show plan-specific stats
-    const { generatePersonalizedPlan } = require('../utils/planEngine');
-    const trainingPlan = generatePersonalizedPlan(profile);
-    
-    const getPlanStats = () => {
-      if (!trainingPlan || !trainingPlan.weeklySchedule) {
-        return { weeklyWorkouts: 0, planAdherence: 0 };
+  const ProfileOverview = () => {
+    const goalTitle = (goal: string | undefined) => {
+      switch (goal) {
+        case 'improve_shooting': return 'Improve Shooting';
+        case 'better_layups': return 'Better Layups';
+        case 'develop_stepback': return 'Develop Stepback';
+        case 'improve_ball_handling': return 'Improve Ball Handling';
+        case 'improve_defense': return 'Improve Defense';
+        case 'become_more_athletic': return 'More Athletic';
+        default: return goal || 'Not set';
       }
-      
-      const workoutDays = trainingPlan.weeklySchedule.filter((day: any) => day.type === 'workout').length;
-      const weeksCompleted = Math.floor((userStats?.totalWorkouts || 0) / workoutDays);
-      const planAdherence = Math.min(Math.round((weeksCompleted / 4) * 100), 100); // 4 weeks = 100%
-      
-      return { weeklyWorkouts: workoutDays, planAdherence };
     };
-    
-    const planStats = getPlanStats();
-    
+
     return (
       <View style={{ marginHorizontal: 24, marginBottom: 24 }}>
-        <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '900', fontSize: 20, marginBottom: 16 }}>Your Stats</Text>
-        
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 16 }}>
-          <View style={{ flex: 1, backgroundColor: colors.cardBackground, borderRadius: 12, padding: 16, marginRight: 8, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 4, elevation: 2 }}>
-            <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '900', fontSize: 24, textAlign: 'center' }}>{userStats?.currentStreak || 0}</Text>
-            <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 12, textAlign: 'center', marginTop: 4 }}>Day Streak</Text>
+        <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '900', fontSize: 20, marginBottom: 16 }}>Your Profile Overview</Text>
+        <View style={{ backgroundColor: colors.cardBackground, borderRadius: 16, padding: 20, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 8, elevation: 4, borderWidth: 2, borderColor: colors.accent }}>
+          {/* Main goal badge */}
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: colors.accent + '33', alignItems: 'center', justifyContent: 'center', marginRight: 10 }}>
+                {renderGoalIcon(profile?.goal)}
+              </View>
+              <View>
+                <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 12 }}>Main Goal</Text>
+                <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '800', fontSize: 16 }}>{goalTitle(profile?.goal)}</Text>
+              </View>
+            </View>
+            <TouchableOpacity onPress={() => navigation.navigate('YourPlan', { openGoalSelector: true })} style={{ paddingVertical: 8, paddingHorizontal: 12, borderRadius: 10, backgroundColor: colors.accent }}>
+              <Text allowFontScaling={false} style={{ color: '#1A1A1A', fontWeight: '800' }}>Change</Text>
+            </TouchableOpacity>
           </View>
-          
-          <View style={{ flex: 1, backgroundColor: colors.cardBackground, borderRadius: 12, padding: 16, marginHorizontal: 4, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 4, elevation: 2 }}>
-            <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '900', fontSize: 24, textAlign: 'center' }}>{userStats?.totalWorkouts || 0}</Text>
-            <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 12, textAlign: 'center', marginTop: 4 }}>Workouts</Text>
-          </View>
-          
-          <View style={{ flex: 1, backgroundColor: colors.cardBackground, borderRadius: 12, padding: 16, marginLeft: 8, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 4, elevation: 2 }}>
-            <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '900', fontSize: 24, textAlign: 'center' }}>{userStats?.level || 1}</Text>
-            <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 12, textAlign: 'center', marginTop: 4 }}>Level</Text>
-          </View>
-        </View>
 
-        <View style={{ backgroundColor: colors.cardBackground, borderRadius: 12, padding: 16, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 4, elevation: 2 }}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 }}>
-            <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 14 }}>Total Time</Text>
-            <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '600', fontSize: 14 }}>{Math.round((userStats?.totalTimeSpent || 0) / 60 * 10) / 10}h</Text>
+          {/* Identity + preferences grid */}
+          <View style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 12 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 10 }}>
+              <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 14 }}>Email</Text>
+              <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '700', fontSize: 14 }}>{user?.email || '—'}</Text>
+            </View>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 10 }}>
+              <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 14 }}>Position</Text>
+              <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '700', fontSize: 14 }}>{profile?.position || 'Not set'}</Text>
+            </View>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 10 }}>
+              <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 14 }}>Age Group</Text>
+              <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '700', fontSize: 14 }}>{ageGroup || 'Not set'}</Text>
+            </View>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 10 }}>
+              <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 14 }}>Days / Week</Text>
+              <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '700', fontSize: 14 }}>{profile?.commitmentPerWeek || 'Not set'}</Text>
+            </View>
+          {/* Removed Last Workout row as requested */}
           </View>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 }}>
-            <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 14 }}>Total Points</Text>
-            <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '600', fontSize: 14 }}>{userStats?.totalPoints || 0}</Text>
-          </View>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 }}>
-            <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 14 }}>Longest Streak</Text>
-            <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '600', fontSize: 14 }}>{userStats?.longestStreak || 0} days</Text>
-          </View>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 }}>
-            <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 14 }}>Weekly Plan</Text>
-            <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '600', fontSize: 14 }}>{planStats.weeklyWorkouts} workouts</Text>
-          </View>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-            <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 14 }}>Plan Adherence</Text>
-            <Text allowFontScaling={false} style={{ color: colors.accent, fontWeight: '600', fontSize: 14 }}>{planStats.planAdherence}%</Text>
+
+          {/* Quick actions */}
+          <View style={{ flexDirection: 'row', marginTop: 16 }}>
+            <TouchableOpacity onPress={beginEditingName} style={{ flex: 1, backgroundColor: colors.border, borderRadius: 12, padding: 12, alignItems: 'center', marginRight: 8 }}>
+              <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '700' }}>Edit Profile</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => navigation.navigate('YourPlan', { openGoalSelector: true })} style={{ flex: 1, backgroundColor: colors.accent, borderRadius: 12, padding: 12, alignItems: 'center', marginLeft: 8 }}>
+              <Text allowFontScaling={false} style={{ color: '#1A1A1A', fontWeight: '800' }}>Update Plan</Text>
+            </TouchableOpacity>
           </View>
         </View>
       </View>
     );
   };
 
-  const Achievements = () => {
-    const achievementIcons = {
-      'week_streak': <FireIcon size={20} color={colors.accent} />,
-      'month_streak': <TrophyIcon size={20} color={colors.accent} />,
-      'first_10': <StarIcon size={20} color={colors.accent} />,
-      'dedicated_50': <StarIcon size={20} color={colors.accent} />,
-      '5_hours': <ClockIcon size={20} color={colors.accent} />,
-      '20_hours': <TargetIcon size={20} color={colors.accent} />
-    };
-
-    const achievementTitles = {
-      'week_streak': 'Week Streak',
-      'month_streak': 'Month Streak',
-      'first_10': 'First 10',
-      'dedicated_50': 'Dedicated 50',
-      '5_hours': '5 Hours',
-      '20_hours': '20 Hours'
-    };
-
+  const RecentActivity = () => {
+    const lastWorkout = workoutHistory && workoutHistory.length > 0 ? workoutHistory[0] : null;
     return (
-      <View style={{ marginHorizontal: 24, marginBottom: 40 }}>
-        <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '900', fontSize: 20, marginBottom: 16 }}>Achievements</Text>
-        
-        {userStats?.achievements && userStats.achievements.length > 0 ? (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }}>
-            {userStats.achievements.map((achievement, index) => (
-              <View key={index} style={{ width: '48%', backgroundColor: colors.cardBackground, borderRadius: 12, padding: 16, marginBottom: 12, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 4, elevation: 2 }}>
-                <Text allowFontScaling={false} style={{ fontSize: 32, textAlign: 'center', marginBottom: 8 }}>
-                  {achievementIcons[achievement as keyof typeof achievementIcons] || '🏆'}
-                </Text>
-                <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '700', fontSize: 14, textAlign: 'center' }}>
-                  {achievementTitles[achievement as keyof typeof achievementTitles] || achievement}
+      <View style={{ marginHorizontal: 24, marginBottom: 24 }}>
+        <View style={{ backgroundColor: colors.cardBackground, borderRadius: 16, padding: 16, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 8, elevation: 4, borderWidth: 2, borderColor: colors.accent }}>
+          <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '900', fontSize: 18, marginBottom: 12 }}>Recent Activity</Text>
+          {lastWorkout ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: colors.border, borderRadius: 10, padding: 12 }}>
+              <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accent, marginRight: 10 }} />
+              <View style={{ flex: 1 }}>
+                <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '700', fontSize: 14 }}>{lastWorkout.title || 'Workout'}</Text>
+                <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 12 }}>
+                  {new Date(lastWorkout.completedAt).toLocaleDateString()} • {Math.floor((lastWorkout.duration || 0))} min
                 </Text>
               </View>
-            ))}
-          </View>
-        ) : (
-          <View style={{ backgroundColor: colors.cardBackground, borderRadius: 12, padding: 24, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 4, elevation: 2, alignItems: 'center' }}>
-            <TrophyIcon size={48} color={colors.accent} />
-            <Text allowFontScaling={false} style={{ color: colors.text, fontWeight: '700', fontSize: 16, marginBottom: 4 }}>No Achievements Yet</Text>
-            <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 14, textAlign: 'center' }}>Complete workouts to unlock your first achievement!</Text>
-          </View>
-        )}
+            </View>
+          ) : (
+            <Text allowFontScaling={false} style={{ color: colors.secondaryText, fontSize: 14 }}>No recent workouts</Text>
+          )}
+        </View>
       </View>
     );
   };
@@ -485,11 +459,10 @@ export default function Profile() {
       
       <Header />
       
-      <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
-        <ProfileInfo />
-        
-        <StatsOverview />
-        <Achievements />
+      <ScrollView ref={profileScrollRef} style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
+        {renderProfileInfo()}
+        <ProfileOverview />
+        <RecentActivity />
       </ScrollView>
       
       <BottomNavigation />
